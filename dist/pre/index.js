@@ -8333,8 +8333,13 @@ exports.disableDocker = disableDocker;
 const shell_1 = __nccwpck_require__(997);
 const proxy_setup_1 = __nccwpck_require__(2051);
 const SUDOERS_FILE = "/etc/sudoers";
+const SUDOERS_DIR = "/etc/sudoers.d";
 const SUDOERS_TMP = "/tmp/harden-runner-ng-sudoers";
+const USERNAME_RE = /^[a-zA-Z_][a-zA-Z0-9_.-]*$/;
 function disableSudo(runner, username) {
+    if (!USERNAME_RE.test(username)) {
+        throw new Error(`Refusing to revoke sudo for suspicious username '${username}'.`);
+    }
     // Validate the replacement file before installing it so a broken sudoers
     // file can never leave the runner without a working root.
     (0, proxy_setup_1.writeRootFile)(runner, SUDOERS_TMP, "root ALL=(ALL:ALL) ALL\n", "0440");
@@ -8344,21 +8349,23 @@ function disableSudo(runner, username) {
     if (check.code !== 0) {
         throw new Error(`Refusing to replace ${SUDOERS_FILE}: visudo validation failed: ${check.stderr.trim()}`);
     }
-    (0, shell_1.runRoot)(runner, "bash", ["-c", "rm -f /etc/sudoers.d/*"]);
-    (0, shell_1.runRoot)(runner, "install", [
-        "-m",
-        "0440",
-        "-o",
-        "root",
-        "-g",
-        "root",
-        SUDOERS_TMP,
-        SUDOERS_FILE,
-    ]);
-    (0, shell_1.runRoot)(runner, "rm", ["-f", SUDOERS_TMP]);
-    (0, shell_1.runRoot)(runner, "gpasswd", ["-d", username, "sudo"], { allowFailure: true });
+    // Everything that removes the runner's sudo rights must run inside ONE
+    // `sudo bash -c` call: replacing /etc/sudoers or deleting /etc/sudoers.d/*
+    // removes the passwordless-sudo grant for the next `sudo` invocation, so a
+    // sequence of separate `sudo` commands fails mid-way with "a password is
+    // required".
+    const script = [
+        `install -m 0440 -o root -g root ${SUDOERS_TMP} ${SUDOERS_FILE}`,
+        `rm -f ${SUDOERS_DIR}/*`,
+        `rm -f ${SUDOERS_TMP}`,
+        `gpasswd -d ${username} sudo || true`,
+    ].join(" && ");
+    (0, shell_1.runRoot)(runner, "bash", ["-c", script]);
 }
 function disableDocker(runner, username) {
+    if (!USERNAME_RE.test(username)) {
+        throw new Error(`Refusing to disable Docker for suspicious username '${username}'.`);
+    }
     (0, shell_1.runRoot)(runner, "systemctl", ["stop", "docker.socket", "docker.service", "containerd.service"], { allowFailure: true });
     (0, shell_1.runRoot)(runner, "gpasswd", ["-d", username, "docker"], {
         allowFailure: true,
@@ -8848,18 +8855,20 @@ async function main() {
             ? `, passthrough CIDRs: ${compiled.passthroughCidrs.join(", ")}`
             : ""));
     core.endGroup();
-    // 8. Revoke sudo and Docker access so later steps cannot undo the firewall.
+    // 8. Revoke Docker and sudo access so later steps cannot undo the firewall.
+    // Docker must be locked down before sudo is revoked: disableDocker still
+    // needs the passwordless-sudo grant.
     const username = os.userInfo().username;
-    if (disableSudoInput) {
-        core.startGroup("Revoke sudo");
-        (0, privilege_lockdown_1.disableSudo)(shell_1.run, username);
-        log(`Revoked sudo for '${username}'`);
-        core.endGroup();
-    }
     if (disableDockerInput) {
         core.startGroup("Disable Docker access");
         (0, privilege_lockdown_1.disableDocker)(shell_1.run, username);
         log(`Stopped Docker/containerd and locked sockets (user '${username}')`);
+        core.endGroup();
+    }
+    if (disableSudoInput) {
+        core.startGroup("Revoke sudo");
+        (0, privilege_lockdown_1.disableSudo)(shell_1.run, username);
+        log(`Revoked sudo for '${username}'`);
         core.endGroup();
     }
     core.saveState("mode", compiled.mode);

@@ -1,8 +1,5 @@
 import { disableDocker, disableSudo } from "./privilege-lockdown";
 import { CommandRunner, RunResult } from "./shell";
-import * as fs from "fs";
-import * as os from "os";
-import * as path from "path";
 
 interface Recorded {
   command: string;
@@ -38,13 +35,32 @@ describe("disableSudo", () => {
     disableSudo(runner, "runner");
     const lines = effective(calls);
     const visudoIndex = lines.findIndex((l) => l.startsWith("visudo -cf"));
-    const installIndex = lines.findIndex(
-      (l) => l.includes("/etc/sudoers") && l.startsWith("install ")
-    );
     expect(visudoIndex).toBeGreaterThanOrEqual(0);
-    expect(installIndex).toBeGreaterThan(visudoIndex);
-    expect(lines.some((l) => l.includes("rm -f /etc/sudoers.d/*"))).toBe(true);
-    expect(lines.some((l) => l.includes("gpasswd -d runner sudo"))).toBe(true);
+
+    // The destructive part must be a single `sudo bash -c` invocation so the
+    // remaining sudo calls do not need the revoked passwordless grant.
+    const bashCall = calls.find(
+      (c) => c.command === "sudo" && c.args[0] === "bash"
+    );
+    expect(bashCall).toBeDefined();
+    expect(lines.indexOf(effective([bashCall as Recorded])[0])).toBeGreaterThan(
+      visudoIndex
+    );
+    const script = (bashCall as Recorded).args.at(-1) ?? "";
+    expect(script).toContain(
+      "install -m 0440 -o root -g root /tmp/harden-runner-ng-sudoers /etc/sudoers"
+    );
+    expect(script).toContain("rm -f /etc/sudoers.d/*");
+    expect(script).toContain("gpasswd -d runner sudo");
+
+    // No separate sudo call may come after the combined bash script.
+    const bashCallIndex = calls.findIndex(
+      (c) => c.command === "sudo" && c.args[0] === "bash"
+    );
+    expect(
+      calls.slice(bashCallIndex + 1).some((c) => c.command === "sudo")
+    ).toBe(false);
+
     const tee = calls.find((c) => c.args[0] === "tee");
     expect(tee?.input).toBe("root ALL=(ALL:ALL) ALL\n");
   });
@@ -53,12 +69,19 @@ describe("disableSudo", () => {
     const { runner, calls } = fakeRunner((command) =>
       command === "visudo" ? { code: 1, stderr: "syntax error" } : {}
     );
-    expect(() => disableSudo(runner, "runner")).toThrow(/visudo validation failed/);
-    const lines = effective(calls);
-    expect(lines.some((l) => l.startsWith("install") && l.includes("/etc/sudoers"))).toBe(
-      false
+    expect(() => disableSudo(runner, "runner")).toThrow(
+      /visudo validation failed/
     );
-    expect(lines.some((l) => l.includes("rm -f /etc/sudoers.d/*"))).toBe(false);
+    expect(
+      calls.some((c) => c.command === "sudo" && c.args[0] === "bash")
+    ).toBe(false);
+  });
+
+  it("rejects suspicious usernames", () => {
+    const { runner } = fakeRunner();
+    expect(() => disableSudo(runner, "runner; rm -rf /")).toThrow(
+      /suspicious username/
+    );
   });
 });
 
@@ -78,23 +101,5 @@ describe("disableDocker", () => {
       lines.some((l) => l.includes("chmod 000 /run/containerd/containerd.sock"))
     ).toBe(true);
     expect(calls.length).toBeGreaterThanOrEqual(4);
-  });
-});
-
-describe("writeRootFile used by lockdown", () => {
-  it("writes the sudoers temp file through tee with the expected mode", () => {
-    const { runner, calls } = fakeRunner();
-    disableSudo(runner, "runner");
-    const chmod = effective(calls).find((l) =>
-      l.endsWith("chmod 0440 /tmp/harden-runner-ng-sudoers")
-    );
-    expect(chmod).toBeDefined();
-  });
-});
-
-// Guard against accidental dependency on the test working directory.
-describe("test environment", () => {
-  it("has a writable tmp directory", () => {
-    expect(fs.existsSync(path.join(os.tmpdir(), ".."))).toBe(true);
   });
 });

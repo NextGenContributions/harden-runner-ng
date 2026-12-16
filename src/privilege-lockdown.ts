@@ -10,9 +10,17 @@ import { CommandRunner, runRoot } from "./shell";
 import { writeRootFile } from "./proxy-setup";
 
 const SUDOERS_FILE = "/etc/sudoers";
+const SUDOERS_DIR = "/etc/sudoers.d";
 const SUDOERS_TMP = "/tmp/harden-runner-ng-sudoers";
 
+const USERNAME_RE = /^[a-zA-Z_][a-zA-Z0-9_.-]*$/;
+
 export function disableSudo(runner: CommandRunner, username: string): void {
+  if (!USERNAME_RE.test(username)) {
+    throw new Error(
+      `Refusing to revoke sudo for suspicious username '${username}'.`
+    );
+  }
   // Validate the replacement file before installing it so a broken sudoers
   // file can never leave the runner without a working root.
   writeRootFile(runner, SUDOERS_TMP, "root ALL=(ALL:ALL) ALL\n", "0440");
@@ -24,22 +32,26 @@ export function disableSudo(runner: CommandRunner, username: string): void {
       `Refusing to replace ${SUDOERS_FILE}: visudo validation failed: ${check.stderr.trim()}`
     );
   }
-  runRoot(runner, "bash", ["-c", "rm -f /etc/sudoers.d/*"]);
-  runRoot(runner, "install", [
-    "-m",
-    "0440",
-    "-o",
-    "root",
-    "-g",
-    "root",
-    SUDOERS_TMP,
-    SUDOERS_FILE,
-  ]);
-  runRoot(runner, "rm", ["-f", SUDOERS_TMP]);
-  runRoot(runner, "gpasswd", ["-d", username, "sudo"], { allowFailure: true });
+  // Everything that removes the runner's sudo rights must run inside ONE
+  // `sudo bash -c` call: replacing /etc/sudoers or deleting /etc/sudoers.d/*
+  // removes the passwordless-sudo grant for the next `sudo` invocation, so a
+  // sequence of separate `sudo` commands fails mid-way with "a password is
+  // required".
+  const script = [
+    `install -m 0440 -o root -g root ${SUDOERS_TMP} ${SUDOERS_FILE}`,
+    `rm -f ${SUDOERS_DIR}/*`,
+    `rm -f ${SUDOERS_TMP}`,
+    `gpasswd -d ${username} sudo || true`,
+  ].join(" && ");
+  runRoot(runner, "bash", ["-c", script]);
 }
 
 export function disableDocker(runner: CommandRunner, username: string): void {
+  if (!USERNAME_RE.test(username)) {
+    throw new Error(
+      `Refusing to disable Docker for suspicious username '${username}'.`
+    );
+  }
   runRoot(
     runner,
     "systemctl",

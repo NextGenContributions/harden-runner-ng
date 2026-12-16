@@ -147,18 +147,20 @@ async function main(): Promise<void> {
   );
   core.endGroup();
 
-  // 8. Revoke sudo and Docker access so later steps cannot undo the firewall.
+  // 8. Revoke Docker and sudo access so later steps cannot undo the firewall.
+  // Docker must be locked down before sudo is revoked: disableDocker still
+  // needs the passwordless-sudo grant.
   const username = os.userInfo().username;
-  if (disableSudoInput) {
-    core.startGroup("Revoke sudo");
-    disableSudo(run, username);
-    log(`Revoked sudo for '${username}'`);
-    core.endGroup();
-  }
   if (disableDockerInput) {
     core.startGroup("Disable Docker access");
     disableDocker(run, username);
     log(`Stopped Docker/containerd and locked sockets (user '${username}')`);
+    core.endGroup();
+  }
+  if (disableSudoInput) {
+    core.startGroup("Revoke sudo");
+    disableSudo(run, username);
+    log(`Revoked sudo for '${username}'`);
     core.endGroup();
   }
 

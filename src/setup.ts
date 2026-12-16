@@ -125,7 +125,7 @@ async function main(): Promise<void> {
   // before iron-proxy starts: its DNS listener binds :53, which systemd-resolved
   // would otherwise occupy.
   core.startGroup("Route DNS through iron-proxy");
-  configureDns(run);
+  await configureDns(run);
   core.endGroup();
 
   // 6. Start iron-proxy and verify its listeners are up.

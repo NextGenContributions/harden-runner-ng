@@ -1,4 +1,8 @@
-import { applyFirewall, buildFirewallRules } from "./firewall-setup";
+import {
+  applyFirewall,
+  buildFirewallRules,
+  isDnsPortFree,
+} from "./firewall-setup";
 import { CommandRunner, RunResult } from "./shell";
 
 interface Recorded {
@@ -72,6 +76,31 @@ describe("buildFirewallRules", () => {
     expect(v6Pass).toBeGreaterThan(v4Reject);
     const v6Reject = rules.findIndex((r) => r.startsWith("ip6tables") && r.includes("-j REJECT"));
     expect(v6Pass).toBeLessThan(v6Reject);
+  });
+});
+
+describe("isDnsPortFree", () => {
+  it("is true when ss reports no UDP :53 listener", () => {
+    const { runner } = fakeRunner((command, args) =>
+      command === "ss" && args.includes("-lunH") ? { stdout: "" } : {}
+    );
+    expect(isDnsPortFree(runner)).toBe(true);
+  });
+
+  it("is false while systemd-resolved still holds :53", () => {
+    const { runner } = fakeRunner((command, args) =>
+      command === "ss" && args.includes("-lunH")
+        ? { stdout: "UNCONN 0 0 127.0.0.53:53 0.0.0.0:*\n" }
+        : {}
+    );
+    expect(isDnsPortFree(runner)).toBe(false);
+  });
+
+  it("assumes free when ss is unavailable", () => {
+    const { runner } = fakeRunner((command) =>
+      command === "ss" ? { code: 1 } : {}
+    );
+    expect(isDnsPortFree(runner)).toBe(true);
   });
 });
 

@@ -106,15 +106,63 @@ export function buildFirewallRules(passthroughCidrs: string[]): string[][] {
   return rules;
 }
 
-export function configureDns(runner: CommandRunner): void {
-  // Free port 53 for iron-proxy's DNS listener.
-  runRoot(runner, "systemctl", ["stop", "systemd-resolved"], {
-    allowFailure: true,
-  });
+/**
+ * Stops systemd-resolved (including its socket unit so socket activation cannot
+ * bring it back), points /etc/resolv.conf at iron-proxy, and waits until UDP
+ * :53 is actually free.
+ *
+ * Measured failure on the arm64 runner: `systemctl stop systemd-resolved`
+ * returns before the socket is released, and iron-proxy then dies with
+ * `dns: listen udp :53: bind: address already in use`. Polling makes the
+ * handover deterministic.
+ */
+export async function configureDns(
+  runner: CommandRunner,
+  timeoutMs = 15000
+): Promise<void> {
+  stopResolved(runner);
   runRoot(runner, "bash", [
     "-c",
     `printf 'nameserver 127.0.0.1\\n' > ${RESOLV_CONF}`,
   ]);
+
+  const deadline = Date.now() + timeoutMs;
+  let attempt = 0;
+  while (Date.now() < deadline) {
+    if (isDnsPortFree(runner)) return;
+    attempt += 1;
+    // Re-issue the stop every ~2s in case socket activation restarted it.
+    if (attempt % 8 === 0) {
+      stopResolved(runner);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
+  const listeners = runRoot(runner, "ss", ["-lunp", "sport = :53"], {
+    allowFailure: true,
+  });
+  throw new Error(
+    "UDP port 53 is still in use after stopping systemd-resolved, so iron-proxy " +
+      `cannot start its DNS listener. Listeners:\n${listeners.stdout.trim() || "(none reported)"}`
+  );
+}
+
+function stopResolved(runner: CommandRunner): void {
+  runRoot(
+    runner,
+    "systemctl",
+    ["stop", "systemd-resolved.socket", "systemd-resolved"],
+    { allowFailure: true }
+  );
+}
+
+/** Returns true when nothing is listening on UDP :53 (or ss is unavailable). */
+export function isDnsPortFree(runner: CommandRunner): boolean {
+  const ss = runRoot(runner, "ss", ["-lunH", "sport = :53"], {
+    allowFailure: true,
+  });
+  if (ss.code !== 0) return true;
+  return ss.stdout.trim() === "";
 }
 
 export function applyFirewall(

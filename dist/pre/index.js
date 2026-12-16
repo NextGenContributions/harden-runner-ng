@@ -7752,35 +7752,41 @@ function buildFirewallRules(passthroughCidrs) {
     ]);
     return rules;
 }
-async function configureDns(runner, timeoutMs = 15000) {
+async function configureDns(runner, timeoutMs = 20000) {
     const previous = (0, shell_1.runRoot)(runner, "cat", [constants_1.RESOLV_CONF], {
         allowFailure: true,
     });
     const backup = {
         resolvConf: previous.code === 0 ? previous.stdout : "",
     };
-    stopResolved(runner);
-    (0, shell_1.runRoot)(runner, "bash", [
-        "-c",
-        `printf 'nameserver 127.0.0.1\\n' > ${constants_1.RESOLV_CONF}`,
-    ]);
-    const deadline = Date.now() + timeoutMs;
-    let attempt = 0;
-    while (Date.now() < deadline) {
-        if (isDnsPortFree(runner))
-            return backup;
-        attempt += 1;
-        // Re-issue the stop every ~2s in case socket activation restarted it.
-        if (attempt % 8 === 0) {
-            stopResolved(runner);
+    try {
+        stopDnsServices(runner);
+        (0, shell_1.runRoot)(runner, "bash", [
+            "-c",
+            `printf 'nameserver 127.0.0.1\\n' > ${constants_1.RESOLV_CONF}`,
+        ]);
+        const deadline = Date.now() + timeoutMs;
+        let attempt = 0;
+        while (Date.now() < deadline) {
+            if (isDnsPortFree(runner))
+                return backup;
+            attempt += 1;
+            // Re-issue the stop every ~2s in case a unit or socket restarted it.
+            if (attempt % 8 === 0) {
+                stopDnsServices(runner);
+            }
+            await new Promise((resolve) => setTimeout(resolve, 250));
         }
-        await new Promise((resolve) => setTimeout(resolve, 250));
+        const listeners = (0, shell_1.runRoot)(runner, "ss", ["-lunp", "sport = :53"], {
+            allowFailure: true,
+        });
+        throw new Error("UDP port 53 is still in use after stopping the runner's DNS services, so " +
+            `iron-proxy cannot start its DNS listener. Listeners:\n${listeners.stdout.trim() || "(none reported)"}`);
     }
-    const listeners = (0, shell_1.runRoot)(runner, "ss", ["-lunp", "sport = :53"], {
-        allowFailure: true,
-    });
-    throw new Error("UDP port 53 is still in use after stopping systemd-resolved, so iron-proxy " +
-        `cannot start its DNS listener. Listeners:\n${listeners.stdout.trim() || "(none reported)"}`);
+    catch (err) {
+        restoreDns(runner, backup);
+        throw err;
+    }
 }
 /**
  * Restores the original /etc/resolv.conf and restarts systemd-resolved. Used
@@ -7793,11 +7799,41 @@ function restoreDns(runner, backup) {
         ? backup.resolvConf
         : "nameserver 127.0.0.53\n";
     (0, shell_1.runRoot)(runner, "tee", [constants_1.RESOLV_CONF], { input: content });
-    (0, shell_1.runRoot)(runner, "systemctl", ["start", "systemd-resolved.socket", "systemd-resolved"], { allowFailure: true });
+    (0, shell_1.runRoot)(runner, "systemctl", [
+        "start",
+        "systemd-resolved.socket",
+        "systemd-resolved",
+        "dns-resolver.service",
+    ], { allowFailure: true });
 }
-function stopResolved(runner) {
-    (0, shell_1.runRoot)(runner, "systemctl", ["stop", "systemd-resolved.socket", "systemd-resolved"], { allowFailure: true });
+/**
+ * Stops the known resolver units and, generically, whatever unit owns a UDP :53
+ * listener (killing the PID when it is not a systemd unit).
+ */
+function stopDnsServices(runner) {
+    (0, shell_1.runRoot)(runner, "systemctl", [
+        "stop",
+        "systemd-resolved.socket",
+        "systemd-resolved",
+        "dns-resolver.service",
+    ], { allowFailure: true });
+    (0, shell_1.runRoot)(runner, "bash", ["-c", STOP_PORT53_HOLDERS], { allowFailure: true });
 }
+/**
+ * Finds every process listening on UDP :53 and stops the owning systemd unit
+ * (e.g. GitHub's arm64 runner image runs `dns-resolver` on 127.0.0.100:53).
+ */
+const STOP_PORT53_HOLDERS = [
+    "pids=$(ss -lunpH 'sport = :53' | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)",
+    "for pid in $pids; do",
+    '  unit=$(grep -o "[^/]*\\.service" /proc/$pid/cgroup 2>/dev/null | head -1)',
+    '  if [ -n "$unit" ]; then',
+    '    systemctl stop "$unit" 2>/dev/null || true',
+    "  else",
+    '    kill "$pid" 2>/dev/null || true',
+    "  fi",
+    "done",
+].join("\n");
 /** Returns true when nothing is listening on UDP :53 (or ss is unavailable). */
 function isDnsPortFree(runner) {
     const ss = (0, shell_1.runRoot)(runner, "ss", ["-lunH", "sport = :53"], {

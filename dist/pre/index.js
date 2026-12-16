@@ -29785,7 +29785,7 @@ exports.ALL_HTTP_METHODS = exports.DEFAULT_ALLOWED_HOSTS = exports.DEFAULT_UPSTR
 exports.ACTION_NAME = "harden-runner-ng";
 exports.LOG_PREFIX = "[harden-runner-ng]";
 exports.IRON_PROXY_REPO = "ironsh/iron-proxy";
-exports.DEFAULT_IRON_PROXY_VERSION = "0.64.0";
+exports.DEFAULT_IRON_PROXY_VERSION = "0.42.0";
 exports.IRON_PROXY_BIN = "/usr/local/bin/iron-proxy";
 exports.IRON_PROXY_DIR = "/etc/iron-proxy";
 exports.IRON_PROXY_CONFIG_FILE = `${exports.IRON_PROXY_DIR}/iron-proxy.yaml`;
@@ -30665,8 +30665,9 @@ function detectArch() {
 }
 /**
  * Downloads the iron-proxy release tarball, verifies the release checksums are
- * signed by the iron-proxy maintainer key, verifies the tarball SHA-256, and
- * installs the binary to /usr/local/bin/iron-proxy.
+ * signed by the iron-proxy maintainer key when the release publishes
+ * checksums.txt.asc, verifies the tarball SHA-256, and installs the binary to
+ * /usr/local/bin/iron-proxy.
  */
 function installIronProxy(options) {
     const runner = options.runner ?? shell_1.run;
@@ -30684,36 +30685,49 @@ function installIronProxy(options) {
         const checksumsPath = path.join(workDir, "checksums.txt");
         const signaturePath = path.join(workDir, "checksums.txt.asc");
         runner("curl", ["-fsSL", "-o", checksumsPath, `${baseUrl}/checksums.txt`]);
-        runner("curl", [
-            "-fsSL",
-            "-o",
-            signaturePath,
-            `${baseUrl}/checksums.txt.asc`,
-        ]);
         runner("curl", ["-fsSL", "-o", assetPath, `${baseUrl}/${asset}`]);
-        const gpghome = path.join(workDir, "gnupg");
-        fs.mkdirSync(gpghome, { mode: 0o700 });
-        const keyPath = path.join(workDir, "iron-proxy-signing-key.asc");
-        fs.writeFileSync(keyPath, iron_proxy_signing_key_1.IRON_PROXY_SIGNING_KEY_ARMORED, { mode: 0o600 });
-        runner("gpg", ["--homedir", gpghome, "--batch", "--quiet", "--import", keyPath]);
-        const verify = runner("gpg", [
-            "--homedir",
-            gpghome,
-            "--batch",
-            "--status-fd",
-            "1",
-            "--verify",
-            signaturePath,
-            checksumsPath,
-        ], { allowFailure: true });
-        const validSig = /\[GNUPG:\] VALIDSIG ([0-9A-F]{40})/.exec(verify.stdout);
-        if (verify.code !== 0 ||
-            !/\[GNUPG:\] GOODSIG /.test(verify.stdout) ||
-            !validSig ||
-            validSig[1].toUpperCase() !== iron_proxy_signing_key_1.IRON_PROXY_SIGNING_KEY_FINGERPRINT) {
-            throw new Error(`GPG verification of iron-proxy v${version} checksums.txt failed. ` +
-                `Expected fingerprint ${iron_proxy_signing_key_1.IRON_PROXY_SIGNING_KEY_FINGERPRINT}. ` +
-                `gpg output: ${(verify.stdout + verify.stderr).trim().slice(0, 500)}`);
+        // Releases up to v0.42.0 publish checksums.txt.asc; newer releases do not.
+        // Verify the signature whenever it exists and surface a warning otherwise.
+        const ascResult = runner("curl", ["-fsSL", "-o", signaturePath, `${baseUrl}/checksums.txt.asc`], { allowFailure: true });
+        const hasSignature = ascResult.code === 0 &&
+            fs.existsSync(signaturePath) &&
+            fs.statSync(signaturePath).size > 0;
+        let signatureVerified = false;
+        if (hasSignature) {
+            const gpghome = path.join(workDir, "gnupg");
+            fs.mkdirSync(gpghome, { mode: 0o700 });
+            const keyPath = path.join(workDir, "iron-proxy-signing-key.asc");
+            fs.writeFileSync(keyPath, iron_proxy_signing_key_1.IRON_PROXY_SIGNING_KEY_ARMORED, {
+                mode: 0o600,
+            });
+            runner("gpg", [
+                "--homedir",
+                gpghome,
+                "--batch",
+                "--quiet",
+                "--import",
+                keyPath,
+            ]);
+            const verify = runner("gpg", [
+                "--homedir",
+                gpghome,
+                "--batch",
+                "--status-fd",
+                "1",
+                "--verify",
+                signaturePath,
+                checksumsPath,
+            ], { allowFailure: true });
+            const validSig = /\[GNUPG:\] VALIDSIG ([0-9A-F]{40})/.exec(verify.stdout);
+            if (verify.code !== 0 ||
+                !/\[GNUPG:\] GOODSIG /.test(verify.stdout) ||
+                !validSig ||
+                validSig[1].toUpperCase() !== iron_proxy_signing_key_1.IRON_PROXY_SIGNING_KEY_FINGERPRINT) {
+                throw new Error(`GPG verification of iron-proxy v${version} checksums.txt failed. ` +
+                    `Expected fingerprint ${iron_proxy_signing_key_1.IRON_PROXY_SIGNING_KEY_FINGERPRINT}. ` +
+                    `gpg output: ${(verify.stdout + verify.stderr).trim().slice(0, 500)}`);
+            }
+            signatureVerified = true;
         }
         const checksums = fs.readFileSync(checksumsPath, "utf8").split(/\r?\n/);
         let expectedSha;
@@ -30742,7 +30756,7 @@ function installIronProxy(options) {
             throw new Error(`iron-proxy binary not found at ${extractedBin} after extracting ${asset}.`);
         }
         (0, shell_1.runRoot)(runner, "install", ["-m", "0755", extractedBin, constants_1.IRON_PROXY_BIN]);
-        return version;
+        return { version, signatureVerified };
     }
     finally {
         fs.rmSync(workDir, { recursive: true, force: true });
@@ -31019,8 +31033,14 @@ async function main() {
     }
     // 4. Download, verify and install iron-proxy.
     core.startGroup("Install iron-proxy");
-    const installedVersion = (0, proxy_setup_1.installIronProxy)({ version });
-    log(`Installed iron-proxy v${installedVersion}`);
+    const installed = (0, proxy_setup_1.installIronProxy)({ version });
+    if (!installed.signatureVerified) {
+        core.warning(`iron-proxy v${installed.version} does not publish a GPG-signed checksums.txt.asc; ` +
+            "the tarball was verified against the release checksums.txt only. " +
+            "Use a release up to 0.42.0 for signed checksum verification.");
+    }
+    log(`Installed iron-proxy v${installed.version} ` +
+        `(checksums signature: ${installed.signatureVerified ? "verified" : "not published"})`);
     core.endGroup();
     // 5. Stop systemd-resolved and point DNS at iron-proxy. This must happen
     // before iron-proxy starts: its DNS listener binds :53, which systemd-resolved

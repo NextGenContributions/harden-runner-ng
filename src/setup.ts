@@ -107,8 +107,18 @@ async function main(): Promise<void> {
 
   // 4. Download, verify and install iron-proxy.
   core.startGroup("Install iron-proxy");
-  const installedVersion = installIronProxy({ version });
-  log(`Installed iron-proxy v${installedVersion}`);
+  const installed = installIronProxy({ version });
+  if (!installed.signatureVerified) {
+    core.warning(
+      `iron-proxy v${installed.version} does not publish a GPG-signed checksums.txt.asc; ` +
+        "the tarball was verified against the release checksums.txt only. " +
+        "Use a release up to 0.42.0 for signed checksum verification."
+    );
+  }
+  log(
+    `Installed iron-proxy v${installed.version} ` +
+      `(checksums signature: ${installed.signatureVerified ? "verified" : "not published"})`
+  );
   core.endGroup();
 
   // 5. Stop systemd-resolved and point DNS at iron-proxy. This must happen

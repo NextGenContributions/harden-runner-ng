@@ -25659,7 +25659,7 @@ exports.ALL_HTTP_METHODS = exports.DEFAULT_ALLOWED_HOSTS = exports.DEFAULT_UPSTR
 exports.ACTION_NAME = "harden-runner-ng";
 exports.LOG_PREFIX = "[harden-runner-ng]";
 exports.IRON_PROXY_REPO = "ironsh/iron-proxy";
-exports.DEFAULT_IRON_PROXY_VERSION = "0.64.0";
+exports.DEFAULT_IRON_PROXY_VERSION = "0.42.0";
 exports.IRON_PROXY_BIN = "/usr/local/bin/iron-proxy";
 exports.IRON_PROXY_DIR = "/etc/iron-proxy";
 exports.IRON_PROXY_CONFIG_FILE = `${exports.IRON_PROXY_DIR}/iron-proxy.yaml`;

@@ -45,12 +45,21 @@ export interface InstallIronProxyOptions {
   downloadBaseUrl?: string;
 }
 
+export interface InstallIronProxyResult {
+  version: string;
+  /** True when checksums.txt was verified against the maintainer GPG key. */
+  signatureVerified: boolean;
+}
+
 /**
  * Downloads the iron-proxy release tarball, verifies the release checksums are
- * signed by the iron-proxy maintainer key, verifies the tarball SHA-256, and
- * installs the binary to /usr/local/bin/iron-proxy.
+ * signed by the iron-proxy maintainer key when the release publishes
+ * checksums.txt.asc, verifies the tarball SHA-256, and installs the binary to
+ * /usr/local/bin/iron-proxy.
  */
-export function installIronProxy(options: InstallIronProxyOptions): string {
+export function installIronProxy(
+  options: InstallIronProxyOptions
+): InstallIronProxyResult {
   const runner = options.runner ?? run;
   const version = options.version.replace(/^v/, "");
   if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
@@ -71,46 +80,65 @@ export function installIronProxy(options: InstallIronProxyOptions): string {
     const signaturePath = path.join(workDir, "checksums.txt.asc");
 
     runner("curl", ["-fsSL", "-o", checksumsPath, `${baseUrl}/checksums.txt`]);
-    runner("curl", [
-      "-fsSL",
-      "-o",
-      signaturePath,
-      `${baseUrl}/checksums.txt.asc`,
-    ]);
     runner("curl", ["-fsSL", "-o", assetPath, `${baseUrl}/${asset}`]);
 
-    const gpghome = path.join(workDir, "gnupg");
-    fs.mkdirSync(gpghome, { mode: 0o700 });
-    const keyPath = path.join(workDir, "iron-proxy-signing-key.asc");
-    fs.writeFileSync(keyPath, IRON_PROXY_SIGNING_KEY_ARMORED, { mode: 0o600 });
+    // Releases up to v0.42.0 publish checksums.txt.asc; newer releases do not.
+    // Verify the signature whenever it exists and surface a warning otherwise.
+    const ascResult = runner(
+      "curl",
+      ["-fsSL", "-o", signaturePath, `${baseUrl}/checksums.txt.asc`],
+      { allowFailure: true }
+    );
+    const hasSignature =
+      ascResult.code === 0 &&
+      fs.existsSync(signaturePath) &&
+      fs.statSync(signaturePath).size > 0;
 
-    runner("gpg", ["--homedir", gpghome, "--batch", "--quiet", "--import", keyPath]);
-    const verify = runner(
-      "gpg",
-      [
+    let signatureVerified = false;
+    if (hasSignature) {
+      const gpghome = path.join(workDir, "gnupg");
+      fs.mkdirSync(gpghome, { mode: 0o700 });
+      const keyPath = path.join(workDir, "iron-proxy-signing-key.asc");
+      fs.writeFileSync(keyPath, IRON_PROXY_SIGNING_KEY_ARMORED, {
+        mode: 0o600,
+      });
+
+      runner("gpg", [
         "--homedir",
         gpghome,
         "--batch",
-        "--status-fd",
-        "1",
-        "--verify",
-        signaturePath,
-        checksumsPath,
-      ],
-      { allowFailure: true }
-    );
-    const validSig = /\[GNUPG:\] VALIDSIG ([0-9A-F]{40})/.exec(verify.stdout);
-    if (
-      verify.code !== 0 ||
-      !/\[GNUPG:\] GOODSIG /.test(verify.stdout) ||
-      !validSig ||
-      validSig[1].toUpperCase() !== IRON_PROXY_SIGNING_KEY_FINGERPRINT
-    ) {
-      throw new Error(
-        `GPG verification of iron-proxy v${version} checksums.txt failed. ` +
-          `Expected fingerprint ${IRON_PROXY_SIGNING_KEY_FINGERPRINT}. ` +
-          `gpg output: ${(verify.stdout + verify.stderr).trim().slice(0, 500)}`
+        "--quiet",
+        "--import",
+        keyPath,
+      ]);
+      const verify = runner(
+        "gpg",
+        [
+          "--homedir",
+          gpghome,
+          "--batch",
+          "--status-fd",
+          "1",
+          "--verify",
+          signaturePath,
+          checksumsPath,
+        ],
+        { allowFailure: true }
       );
+      const validSig = /\[GNUPG:\] VALIDSIG ([0-9A-F]{40})/.exec(verify.stdout);
+      if (
+        verify.code !== 0 ||
+        !/\[GNUPG:\] GOODSIG /.test(verify.stdout) ||
+        !validSig ||
+        validSig[1].toUpperCase() !== IRON_PROXY_SIGNING_KEY_FINGERPRINT
+      ) {
+        throw new Error(
+          `GPG verification of iron-proxy v${version} checksums.txt failed. ` +
+            `Expected fingerprint ${IRON_PROXY_SIGNING_KEY_FINGERPRINT}. ` +
+            `gpg output: ${(verify.stdout + verify.stderr).trim().slice(0, 500)}`
+        );
+      }
+      signatureVerified = true;
     }
 
     const checksums = fs.readFileSync(checksumsPath, "utf8").split(/\r?\n/);
@@ -147,7 +175,7 @@ export function installIronProxy(options: InstallIronProxyOptions): string {
       );
     }
     runRoot(runner, "install", ["-m", "0755", extractedBin, IRON_PROXY_BIN]);
-    return version;
+    return { version, signatureVerified };
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }

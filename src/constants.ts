@@ -9,7 +9,7 @@ export const ACTION_NAME = "harden-runner-ng";
 export const LOG_PREFIX = "[harden-runner-ng]";
 
 export const IRON_PROXY_REPO = "ironsh/iron-proxy";
-export const DEFAULT_IRON_PROXY_VERSION = "0.64.0";
+export const DEFAULT_IRON_PROXY_VERSION = "0.42.0";
 export const IRON_PROXY_BIN = "/usr/local/bin/iron-proxy";
 export const IRON_PROXY_DIR = "/etc/iron-proxy";
 export const IRON_PROXY_CONFIG_FILE = `${IRON_PROXY_DIR}/iron-proxy.yaml`;

@@ -12,7 +12,7 @@ inputs:
   iron-proxy-version:
     description: "iron-proxy release version to install (without leading 'v')"
     required: false
-    default: "0.64.0"
+    default: "0.42.0"
   disable-sudo:
     description: "Revoke passwordless sudo for the runner user so later steps cannot bypass the firewall"
     required: false

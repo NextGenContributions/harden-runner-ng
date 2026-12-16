@@ -94,7 +94,7 @@ runner-control-plane hosts a runner needs to keep reporting to GitHub. See
 | --- | --- | --- |
 | `policy-file` | `.github/egress-firewall.yaml` | Path to the policy file relative to the repository root. |
 | `token` | `${{ github.token }}` | Token used to read the policy file via the GitHub Contents API before checkout. Needs `contents: read`. |
-| `iron-proxy-version` | `0.64.0` | iron-proxy release to install (verified via GPG-signed checksums). |
+| `iron-proxy-version` | `0.42.0` | iron-proxy release to install. `0.42.0` is the newest release that publishes a GPG-signed `checksums.txt.asc`; newer releases fall back to checksum verification with a warning. |
 | `disable-sudo` | `true` | Revoke passwordless sudo so later steps cannot alter the firewall. |
 | `disable-docker` | `true` | Stop Docker/containerd and lock their sockets. |
 | `show-full-paths` | `true` | Show full request paths in the job summary. |

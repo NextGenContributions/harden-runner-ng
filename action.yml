@@ -29,6 +29,10 @@ inputs:
     description: "Upstream DNS resolver used by iron-proxy for its own lookups"
     required: false
     default: "8.8.8.8:53"
+  defer-setup:
+    description: "Run firewall/proxy/DNS/lockdown setup in the main step instead of the pre step (for trusted setup steps such as tailscale/github-action that must run first)"
+    required: false
+    default: "false"
 
 branding:
   icon: "shield"

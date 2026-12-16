@@ -11,13 +11,18 @@ import * as os from "os";
 import { ACTION_NAME, LOG_PREFIX } from "./constants";
 import { run } from "./shell";
 import { disableDocker, disableSudo } from "./privilege-lockdown";
+import { runSetup } from "./setup-core";
 
 function log(message: string): void {
   core.info(`${LOG_PREFIX} ${message}`);
 }
 
-function main(): void {
+async function main(): Promise<void> {
   log(`${ACTION_NAME} main-step`);
+
+  if (core.getState("deferred") === "true") {
+    await runSetup();
+  }
 
   if (process.platform !== "linux") {
     throw new Error(
@@ -78,9 +83,7 @@ function main(): void {
   }
 }
 
-try {
-  main();
-} catch (err) {
+main().catch((err) => {
   const message = err instanceof Error ? err.message : String(err);
   core.setFailed(`${LOG_PREFIX} ${message}`);
-}
+});

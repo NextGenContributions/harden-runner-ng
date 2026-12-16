@@ -8745,7 +8745,7 @@ function waitForPort(host, port, timeoutMs) {
 
 /***/ }),
 
-/***/ 8294:
+/***/ 8128:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
 "use strict";
@@ -8792,6 +8792,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.runSetup = runSetup;
 const core = __importStar(__nccwpck_require__(7484));
 const os = __importStar(__nccwpck_require__(857));
 const constants_1 = __nccwpck_require__(7242);
@@ -8803,7 +8804,7 @@ const shell_1 = __nccwpck_require__(997);
 function log(message) {
     core.info(`${constants_1.LOG_PREFIX} ${message}`);
 }
-async function main() {
+async function runSetup() {
     log(`${constants_1.ACTION_NAME} pre-step starting`);
     if (process.platform !== "linux") {
         throw new Error(`${constants_1.ACTION_NAME} only supports Linux runners (ubuntu-24.04 / ubuntu-latest); detected '${process.platform}'.`);
@@ -8916,6 +8917,68 @@ async function main() {
     core.saveState("policySummary", (0, policy_compiler_1.describeCompiledPolicy)(compiled));
     log(`Pre-step complete: mode=${compiled.mode}, tlsMode=${compiled.tlsMode}, ` +
         `log=${constants_1.IRON_PROXY_LOG_FILE}`);
+}
+
+
+/***/ }),
+
+/***/ 8294:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+/**
+ * Pre-step entry point. Normally runs the full firewall setup here (before
+ * every job step). With `defer-setup: true`, it only records state and lets
+ * the main step run the setup at this action's position in the job so that
+ * trusted setup steps placed earlier (for example tailscale/github-action)
+ * can use sudo and DNS before the firewall takes over.
+ */
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+const core = __importStar(__nccwpck_require__(7484));
+const constants_1 = __nccwpck_require__(7242);
+const setup_core_1 = __nccwpck_require__(8128);
+async function main() {
+    if (core.getBooleanInput("defer-setup")) {
+        core.saveState("deferred", "true");
+        core.info(`${constants_1.LOG_PREFIX} ${constants_1.ACTION_NAME} pre-step: setup deferred to main step`);
+        return;
+    }
+    core.saveState("deferred", "false");
+    await (0, setup_core_1.runSetup)();
 }
 main().catch((err) => {
     const message = err instanceof Error ? err.message : String(err);

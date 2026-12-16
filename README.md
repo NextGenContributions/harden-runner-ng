@@ -107,6 +107,7 @@ runner needs. See [docs/design-deviations.md](docs/design-deviations.md).
 | `disable-docker` | `true` | Stop Docker/containerd and lock their sockets. |
 | `show-full-paths` | `true` | Show full request paths in the job summary. |
 | `upstream-resolver` | `8.8.8.8:53` | DNS resolver used by iron-proxy for its own lookups. |
+| `defer-setup` | `false` | Run all setup (proxy, DNS, firewall, sudo/Docker lockdown) in the **main** step instead of the pre step. Use only when trusted setup steps must run before the firewall, e.g. `tailscale/github-action`; those steps keep sudo and normal DNS until this action's step executes. |
 
 ## Outputs
 
@@ -172,8 +173,11 @@ detail) to the job summary.
   without cleaning up the firewall, DNS settings and service yourself.
 - `tls-mode: sni-only` cannot inspect paths or methods.
 - If `disable-sudo: true`, run `tailscale/github-action` (or any other action
-  needing sudo) **before** this action in the job's step list. The lockdown
-  happens in this action's main step, so earlier actions still have sudo.
+  needing sudo) **before** this action in the job's step list **and set
+  `defer-setup: true`**. Without `defer-setup`, the pre step runs before every
+  job step, replacing DNS and applying the default-deny firewall first — so
+  Tailscale cannot reach its control plane. With `defer-setup: true`, the
+  action sets everything up in its main step, before checkout/build.
   With Docker disabled, point Docker at a remote daemon — for example an mTLS
   Docker context exported via `DOCKER_CONTEXT` — and let
   `docker/setup-buildx-action` create its `docker-container` builder there.

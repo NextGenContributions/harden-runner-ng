@@ -19,7 +19,7 @@ import {
   IRON_PROXY_LOG_FILE,
   LOG_PREFIX,
 } from "./constants";
-import { applyFirewall, configureDns } from "./firewall-setup";
+import { applyFirewall, configureDns, restoreDns } from "./firewall-setup";
 import {
   compilePolicy,
   describeCompiledPolicy,
@@ -125,12 +125,22 @@ async function main(): Promise<void> {
   // before iron-proxy starts: its DNS listener binds :53, which systemd-resolved
   // would otherwise occupy.
   core.startGroup("Route DNS through iron-proxy");
-  await configureDns(run);
+  const dnsBackup = await configureDns(run);
   core.endGroup();
 
   // 6. Start iron-proxy and verify its listeners are up.
   core.startGroup("Start iron-proxy");
-  const startMode = await startProxy({ logFile: IRON_PROXY_LOG_FILE });
+  let startMode: "systemd" | "background";
+  try {
+    startMode = await startProxy({ logFile: IRON_PROXY_LOG_FILE });
+  } catch (err) {
+    // The runner agent now resolves through iron-proxy. If it never came up,
+    // put the original DNS configuration back or the job can never report the
+    // failure to GitHub.
+    restoreDns(run, dnsBackup);
+    core.endGroup();
+    throw err;
+  }
   log(`iron-proxy started (${startMode} mode)`);
   core.endGroup();
 

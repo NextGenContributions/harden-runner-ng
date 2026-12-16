@@ -7656,6 +7656,7 @@ exports.ALL_HTTP_METHODS = [
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.buildFirewallRules = buildFirewallRules;
 exports.configureDns = configureDns;
+exports.restoreDns = restoreDns;
 exports.isDnsPortFree = isDnsPortFree;
 exports.applyFirewall = applyFirewall;
 exports.verifyFirewall = verifyFirewall;
@@ -7751,17 +7752,13 @@ function buildFirewallRules(passthroughCidrs) {
     ]);
     return rules;
 }
-/**
- * Stops systemd-resolved (including its socket unit so socket activation cannot
- * bring it back), points /etc/resolv.conf at iron-proxy, and waits until UDP
- * :53 is actually free.
- *
- * Measured failure on the arm64 runner: `systemctl stop systemd-resolved`
- * returns before the socket is released, and iron-proxy then dies with
- * `dns: listen udp :53: bind: address already in use`. Polling makes the
- * handover deterministic.
- */
 async function configureDns(runner, timeoutMs = 15000) {
+    const previous = (0, shell_1.runRoot)(runner, "cat", [constants_1.RESOLV_CONF], {
+        allowFailure: true,
+    });
+    const backup = {
+        resolvConf: previous.code === 0 ? previous.stdout : "",
+    };
     stopResolved(runner);
     (0, shell_1.runRoot)(runner, "bash", [
         "-c",
@@ -7771,7 +7768,7 @@ async function configureDns(runner, timeoutMs = 15000) {
     let attempt = 0;
     while (Date.now() < deadline) {
         if (isDnsPortFree(runner))
-            return;
+            return backup;
         attempt += 1;
         // Re-issue the stop every ~2s in case socket activation restarted it.
         if (attempt % 8 === 0) {
@@ -7784,6 +7781,19 @@ async function configureDns(runner, timeoutMs = 15000) {
     });
     throw new Error("UDP port 53 is still in use after stopping systemd-resolved, so iron-proxy " +
         `cannot start its DNS listener. Listeners:\n${listeners.stdout.trim() || "(none reported)"}`);
+}
+/**
+ * Restores the original /etc/resolv.conf and restarts systemd-resolved. Used
+ * when the pre step fails after DNS was redirected but before iron-proxy is
+ * serving: without it the runner agent cannot resolve anything and the job
+ * never reports its failure.
+ */
+function restoreDns(runner, backup) {
+    const content = backup.resolvConf && backup.resolvConf.trim().length > 0
+        ? backup.resolvConf
+        : "nameserver 127.0.0.53\n";
+    (0, shell_1.runRoot)(runner, "tee", [constants_1.RESOLV_CONF], { input: content });
+    (0, shell_1.runRoot)(runner, "systemctl", ["start", "systemd-resolved.socket", "systemd-resolved"], { allowFailure: true });
 }
 function stopResolved(runner) {
     (0, shell_1.runRoot)(runner, "systemctl", ["stop", "systemd-resolved.socket", "systemd-resolved"], { allowFailure: true });
@@ -8895,11 +8905,22 @@ async function main() {
     // before iron-proxy starts: its DNS listener binds :53, which systemd-resolved
     // would otherwise occupy.
     core.startGroup("Route DNS through iron-proxy");
-    await (0, firewall_setup_1.configureDns)(shell_1.run);
+    const dnsBackup = await (0, firewall_setup_1.configureDns)(shell_1.run);
     core.endGroup();
     // 6. Start iron-proxy and verify its listeners are up.
     core.startGroup("Start iron-proxy");
-    const startMode = await (0, proxy_setup_1.startProxy)({ logFile: constants_1.IRON_PROXY_LOG_FILE });
+    let startMode;
+    try {
+        startMode = await (0, proxy_setup_1.startProxy)({ logFile: constants_1.IRON_PROXY_LOG_FILE });
+    }
+    catch (err) {
+        // The runner agent now resolves through iron-proxy. If it never came up,
+        // put the original DNS configuration back or the job can never report the
+        // failure to GitHub.
+        (0, firewall_setup_1.restoreDns)(shell_1.run, dnsBackup);
+        core.endGroup();
+        throw err;
+    }
     log(`iron-proxy started (${startMode} mode)`);
     core.endGroup();
     // 7. Lock down egress with iptables/ip6tables.

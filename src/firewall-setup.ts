@@ -116,10 +116,20 @@ export function buildFirewallRules(passthroughCidrs: string[]): string[][] {
  * `dns: listen udp :53: bind: address already in use`. Polling makes the
  * handover deterministic.
  */
+export interface DnsBackup {
+  resolvConf: string;
+}
+
 export async function configureDns(
   runner: CommandRunner,
   timeoutMs = 15000
-): Promise<void> {
+): Promise<DnsBackup> {
+  const previous = runRoot(runner, "cat", [RESOLV_CONF], {
+    allowFailure: true,
+  });
+  const backup: DnsBackup = {
+    resolvConf: previous.code === 0 ? previous.stdout : "",
+  };
   stopResolved(runner);
   runRoot(runner, "bash", [
     "-c",
@@ -129,7 +139,7 @@ export async function configureDns(
   const deadline = Date.now() + timeoutMs;
   let attempt = 0;
   while (Date.now() < deadline) {
-    if (isDnsPortFree(runner)) return;
+    if (isDnsPortFree(runner)) return backup;
     attempt += 1;
     // Re-issue the stop every ~2s in case socket activation restarted it.
     if (attempt % 8 === 0) {
@@ -144,6 +154,26 @@ export async function configureDns(
   throw new Error(
     "UDP port 53 is still in use after stopping systemd-resolved, so iron-proxy " +
       `cannot start its DNS listener. Listeners:\n${listeners.stdout.trim() || "(none reported)"}`
+  );
+}
+
+/**
+ * Restores the original /etc/resolv.conf and restarts systemd-resolved. Used
+ * when the pre step fails after DNS was redirected but before iron-proxy is
+ * serving: without it the runner agent cannot resolve anything and the job
+ * never reports its failure.
+ */
+export function restoreDns(runner: CommandRunner, backup: DnsBackup): void {
+  const content =
+    backup.resolvConf && backup.resolvConf.trim().length > 0
+      ? backup.resolvConf
+      : "nameserver 127.0.0.53\n";
+  runRoot(runner, "tee", [RESOLV_CONF], { input: content });
+  runRoot(
+    runner,
+    "systemctl",
+    ["start", "systemd-resolved.socket", "systemd-resolved"],
+    { allowFailure: true }
   );
 }
 

@@ -34,7 +34,6 @@ import {
   startProxy,
   writeProxyConfig,
 } from "./proxy-setup";
-import { disableDocker, disableSudo } from "./privilege-lockdown";
 import { run } from "./shell";
 
 function log(message: string): void {
@@ -157,22 +156,14 @@ async function main(): Promise<void> {
   );
   core.endGroup();
 
-  // 8. Revoke Docker and sudo access so later steps cannot undo the firewall.
-  // Docker must be locked down before sudo is revoked: disableDocker still
-  // needs the passwordless-sudo grant.
-  const username = os.userInfo().username;
-  if (disableDockerInput) {
-    core.startGroup("Disable Docker access");
-    disableDocker(run, username);
-    log(`Stopped Docker/containerd and locked sockets (user '${username}')`);
-    core.endGroup();
-  }
-  if (disableSudoInput) {
-    core.startGroup("Revoke sudo");
-    disableSudo(run, username);
-    log(`Revoked sudo for '${username}'`);
-    core.endGroup();
-  }
+  // 8. Docker and sudo lockdown is deferred to the main step, which runs at
+  // this action's position in the job. A pre step always runs before every
+  // job step, so revoking sudo here would break setup actions that are
+  // deliberately placed before this action (for example
+  // tailscale/github-action). Save the requested lockdown for main instead.
+  core.saveState("username", os.userInfo().username);
+  core.saveState("disableDocker", disableDockerInput ? "true" : "false");
+  core.saveState("disableSudo", disableSudoInput ? "true" : "false");
 
   core.saveState("mode", compiled.mode);
   core.saveState("tlsMode", compiled.tlsMode);

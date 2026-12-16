@@ -8418,75 +8418,6 @@ async function loadPolicySource(opts) {
 
 /***/ }),
 
-/***/ 2418:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-"use strict";
-
-/**
- * Tamper resistance: revoke sudo and stop Docker/containerd access so later
- * workflow steps cannot bypass the egress proxy.
- *
- * Modification notice (Apache-2.0): new file in the harden-runner-ng fork;
- * behaviour mirrors the lockdown in ironsh/iron-proxy-action (MIT).
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.disableSudo = disableSudo;
-exports.disableDocker = disableDocker;
-const shell_1 = __nccwpck_require__(997);
-const proxy_setup_1 = __nccwpck_require__(2051);
-const SUDOERS_FILE = "/etc/sudoers";
-const SUDOERS_DIR = "/etc/sudoers.d";
-const SUDOERS_TMP = "/tmp/harden-runner-ng-sudoers";
-const USERNAME_RE = /^[a-zA-Z_][a-zA-Z0-9_.-]*$/;
-function disableSudo(runner, username) {
-    if (!USERNAME_RE.test(username)) {
-        throw new Error(`Refusing to revoke sudo for suspicious username '${username}'.`);
-    }
-    // Validate the replacement file before installing it so a broken sudoers
-    // file can never leave the runner without a working root.
-    (0, proxy_setup_1.writeRootFile)(runner, SUDOERS_TMP, "root ALL=(ALL:ALL) ALL\n", "0440");
-    const check = (0, shell_1.runRoot)(runner, "visudo", ["-cf", SUDOERS_TMP], {
-        allowFailure: true,
-    });
-    if (check.code !== 0) {
-        throw new Error(`Refusing to replace ${SUDOERS_FILE}: visudo validation failed: ${check.stderr.trim()}`);
-    }
-    // Everything that removes the runner's sudo rights must run inside ONE
-    // `sudo bash -c` call: replacing /etc/sudoers or deleting /etc/sudoers.d/*
-    // removes the passwordless-sudo grant for the next `sudo` invocation, so a
-    // sequence of separate `sudo` commands fails mid-way with "a password is
-    // required".
-    const script = [
-        `install -m 0440 -o root -g root ${SUDOERS_TMP} ${SUDOERS_FILE}`,
-        `rm -f ${SUDOERS_DIR}/*`,
-        `rm -f ${SUDOERS_TMP}`,
-        `gpasswd -d ${username} sudo || true`,
-    ].join(" && ");
-    (0, shell_1.runRoot)(runner, "bash", ["-c", script]);
-}
-function disableDocker(runner, username) {
-    if (!USERNAME_RE.test(username)) {
-        throw new Error(`Refusing to disable Docker for suspicious username '${username}'.`);
-    }
-    (0, shell_1.runRoot)(runner, "systemctl", ["stop", "docker.socket", "docker.service", "containerd.service"], { allowFailure: true });
-    (0, shell_1.runRoot)(runner, "gpasswd", ["-d", username, "docker"], {
-        allowFailure: true,
-    });
-    for (const socket of [
-        "/var/run/docker.sock",
-        "/run/containerd/containerd.sock",
-    ]) {
-        (0, shell_1.runRoot)(runner, "bash", [
-            "-c",
-            `if [ -e ${socket} ]; then chown root:root ${socket} && chmod 000 ${socket}; fi`,
-        ]);
-    }
-}
-
-
-/***/ }),
-
 /***/ 2051:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
@@ -8868,7 +8799,6 @@ const firewall_setup_1 = __nccwpck_require__(1947);
 const policy_compiler_1 = __nccwpck_require__(8263);
 const policy_loader_1 = __nccwpck_require__(8937);
 const proxy_setup_1 = __nccwpck_require__(2051);
-const privilege_lockdown_1 = __nccwpck_require__(2418);
 const shell_1 = __nccwpck_require__(997);
 function log(message) {
     core.info(`${constants_1.LOG_PREFIX} ${message}`);
@@ -8969,22 +8899,14 @@ async function main() {
             ? `, passthrough CIDRs: ${compiled.passthroughCidrs.join(", ")}`
             : ""));
     core.endGroup();
-    // 8. Revoke Docker and sudo access so later steps cannot undo the firewall.
-    // Docker must be locked down before sudo is revoked: disableDocker still
-    // needs the passwordless-sudo grant.
-    const username = os.userInfo().username;
-    if (disableDockerInput) {
-        core.startGroup("Disable Docker access");
-        (0, privilege_lockdown_1.disableDocker)(shell_1.run, username);
-        log(`Stopped Docker/containerd and locked sockets (user '${username}')`);
-        core.endGroup();
-    }
-    if (disableSudoInput) {
-        core.startGroup("Revoke sudo");
-        (0, privilege_lockdown_1.disableSudo)(shell_1.run, username);
-        log(`Revoked sudo for '${username}'`);
-        core.endGroup();
-    }
+    // 8. Docker and sudo lockdown is deferred to the main step, which runs at
+    // this action's position in the job. A pre step always runs before every
+    // job step, so revoking sudo here would break setup actions that are
+    // deliberately placed before this action (for example
+    // tailscale/github-action). Save the requested lockdown for main instead.
+    core.saveState("username", os.userInfo().username);
+    core.saveState("disableDocker", disableDockerInput ? "true" : "false");
+    core.saveState("disableSudo", disableSudoInput ? "true" : "false");
     core.saveState("mode", compiled.mode);
     core.saveState("tlsMode", compiled.tlsMode);
     core.saveState("logFile", constants_1.IRON_PROXY_LOG_FILE);

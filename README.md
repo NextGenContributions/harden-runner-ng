@@ -147,11 +147,13 @@ flowchart LR
 6. Starts iron-proxy as a systemd service (or a detached root process when
    systemd is unavailable) and waits for the HTTPS listener.
 7. Applies default-deny `iptables`/`ip6tables` OUTPUT rules and verifies them.
-8. Revokes sudo and locks down Docker/containerd sockets.
-9. Saves state for the main and post steps.
+8. Saves state for the main and post steps.
 
-**Main step** (`dist/index.js`): verifies iron-proxy is running and logs the
-active mode and policy summary.
+**Main step** (`dist/index.js`): verifies iron-proxy is running, logs the active
+mode and policy summary, then — at this action's position in the job — revokes
+sudo and locks down Docker/containerd sockets when requested. Doing the lockdown
+in the main step (not the pre step) lets a setup action placed earlier in the job,
+such as `tailscale/github-action`, use sudo before it is revoked.
 
 **Post step** (`dist/post/index.js`): always runs; parses
 `/var/log/iron-proxy.log`, sets the counts outputs and writes the Markdown
@@ -170,8 +172,11 @@ detail) to the job summary.
   without cleaning up the firewall, DNS settings and service yourself.
 - `tls-mode: sni-only` cannot inspect paths or methods.
 - If `disable-sudo: true`, run `tailscale/github-action` (or any other action
-  needing sudo) **before** this action. With Docker disabled, use
-  `docker/setup-buildx-action` with `standalone: true` and a remote driver.
+  needing sudo) **before** this action in the job's step list. The lockdown
+  happens in this action's main step, so earlier actions still have sudo.
+  With Docker disabled, point Docker at a remote daemon — for example an mTLS
+  Docker context exported via `DOCKER_CONTEXT` — and let
+  `docker/setup-buildx-action` create its `docker-container` builder there.
 - Linux only (`x64` / `arm64`). macOS and Windows runners are not supported.
 
 ## Development

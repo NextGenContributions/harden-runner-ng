@@ -3559,8 +3559,10 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 const core = __importStar(__nccwpck_require__(484));
 const fs = __importStar(__nccwpck_require__(896));
+const os = __importStar(__nccwpck_require__(857));
 const constants_1 = __nccwpck_require__(242);
 const shell_1 = __nccwpck_require__(997);
+const privilege_lockdown_1 = __nccwpck_require__(418);
 function log(message) {
     core.info(`${constants_1.LOG_PREFIX} ${message}`);
 }
@@ -3594,6 +3596,24 @@ function main() {
     if (logFile) {
         log(`Traffic log: ${logFile}`);
     }
+    // Lock down Docker and sudo now, at this action's position in the job.
+    // Setup steps placed before this action (for example tailscale/github-action)
+    // have had their chance to use sudo; nothing after this step can undo the
+    // firewall. Docker must be locked down before sudo is revoked because
+    // disableDocker still needs the passwordless-sudo grant.
+    const username = core.getState("username") || os.userInfo().username;
+    if (core.getState("disableDocker") === "true") {
+        core.startGroup("Disable Docker access");
+        (0, privilege_lockdown_1.disableDocker)(shell_1.run, username);
+        log(`Stopped Docker/containerd and locked sockets (user '${username}')`);
+        core.endGroup();
+    }
+    if (core.getState("disableSudo") === "true") {
+        core.startGroup("Revoke sudo");
+        (0, privilege_lockdown_1.disableSudo)(shell_1.run, username);
+        log(`Revoked sudo for '${username}'`);
+        core.endGroup();
+    }
 }
 try {
     main();
@@ -3601,6 +3621,477 @@ try {
 catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     core.setFailed(`${constants_1.LOG_PREFIX} ${message}`);
+}
+
+
+/***/ }),
+
+/***/ 20:
+/***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+/**
+ * GPG public key used to verify iron-proxy release checksums.
+ *
+ * Copied verbatim from ironsh/iron-proxy-action (MIT, Copyright (c) 2026
+ * Ironwire Systems LLC). Fingerprint:
+ *   7969 C7E1 31F2 9652 C601  752C 64D8 8022 DBC6 45D1
+ * UID: Matthew Slipper <matt@iron.sh>
+ *
+ * Modification notice (Apache-2.0, harden-runner-ng): extracted from the
+ * upstream action.yml into this module; key material is unmodified.
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.IRON_PROXY_SIGNING_KEY_ARMORED = exports.IRON_PROXY_SIGNING_KEY_FINGERPRINT = void 0;
+exports.IRON_PROXY_SIGNING_KEY_FINGERPRINT = "7969C7E131F29652C601752C64D88022DBC645D1";
+exports.IRON_PROXY_SIGNING_KEY_ARMORED = `-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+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
+m6R570al
+=BDYk
+-----END PGP PUBLIC KEY BLOCK-----`;
+
+
+/***/ }),
+
+/***/ 418:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+/**
+ * Tamper resistance: revoke sudo and stop Docker/containerd access so later
+ * workflow steps cannot bypass the egress proxy.
+ *
+ * Modification notice (Apache-2.0): new file in the harden-runner-ng fork;
+ * behaviour mirrors the lockdown in ironsh/iron-proxy-action (MIT).
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.disableSudo = disableSudo;
+exports.disableDocker = disableDocker;
+const shell_1 = __nccwpck_require__(997);
+const proxy_setup_1 = __nccwpck_require__(51);
+const SUDOERS_FILE = "/etc/sudoers";
+const SUDOERS_DIR = "/etc/sudoers.d";
+const SUDOERS_TMP = "/tmp/harden-runner-ng-sudoers";
+const USERNAME_RE = /^[a-zA-Z_][a-zA-Z0-9_.-]*$/;
+function disableSudo(runner, username) {
+    if (!USERNAME_RE.test(username)) {
+        throw new Error(`Refusing to revoke sudo for suspicious username '${username}'.`);
+    }
+    // Validate the replacement file before installing it so a broken sudoers
+    // file can never leave the runner without a working root.
+    (0, proxy_setup_1.writeRootFile)(runner, SUDOERS_TMP, "root ALL=(ALL:ALL) ALL\n", "0440");
+    const check = (0, shell_1.runRoot)(runner, "visudo", ["-cf", SUDOERS_TMP], {
+        allowFailure: true,
+    });
+    if (check.code !== 0) {
+        throw new Error(`Refusing to replace ${SUDOERS_FILE}: visudo validation failed: ${check.stderr.trim()}`);
+    }
+    // Everything that removes the runner's sudo rights must run inside ONE
+    // `sudo bash -c` call: replacing /etc/sudoers or deleting /etc/sudoers.d/*
+    // removes the passwordless-sudo grant for the next `sudo` invocation, so a
+    // sequence of separate `sudo` commands fails mid-way with "a password is
+    // required".
+    const script = [
+        `install -m 0440 -o root -g root ${SUDOERS_TMP} ${SUDOERS_FILE}`,
+        `rm -f ${SUDOERS_DIR}/*`,
+        `rm -f ${SUDOERS_TMP}`,
+        `gpasswd -d ${username} sudo || true`,
+    ].join(" && ");
+    (0, shell_1.runRoot)(runner, "bash", ["-c", script]);
+}
+function disableDocker(runner, username) {
+    if (!USERNAME_RE.test(username)) {
+        throw new Error(`Refusing to disable Docker for suspicious username '${username}'.`);
+    }
+    (0, shell_1.runRoot)(runner, "systemctl", ["stop", "docker.socket", "docker.service", "containerd.service"], { allowFailure: true });
+    (0, shell_1.runRoot)(runner, "gpasswd", ["-d", username, "docker"], {
+        allowFailure: true,
+    });
+    for (const socket of [
+        "/var/run/docker.sock",
+        "/run/containerd/containerd.sock",
+    ]) {
+        (0, shell_1.runRoot)(runner, "bash", [
+            "-c",
+            `if [ -e ${socket} ]; then chown root:root ${socket} && chmod 000 ${socket}; fi`,
+        ]);
+    }
+}
+
+
+/***/ }),
+
+/***/ 51:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+/**
+ * Installs and starts iron-proxy plus its ephemeral CA.
+ *
+ * Modification notice (Apache-2.0): new file in the harden-runner-ng fork.
+ * The release verification flow (checksums.txt + GPG signature) and the
+ * openssl CA generation are ported from ironsh/iron-proxy-action (MIT,
+ * Copyright (c) 2026 Ironwire Systems LLC); see THIRD_PARTY_LICENSES.md.
+ */
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.detectArch = detectArch;
+exports.installIronProxy = installIronProxy;
+exports.writeProxyConfig = writeProxyConfig;
+exports.writeRootFile = writeRootFile;
+exports.generateCa = generateCa;
+exports.installSystemCa = installSystemCa;
+exports.caEnvironment = caEnvironment;
+exports.buildSystemdUnit = buildSystemdUnit;
+exports.startProxy = startProxy;
+exports.waitForPort = waitForPort;
+const fs = __importStar(__nccwpck_require__(896));
+const net = __importStar(__nccwpck_require__(278));
+const os = __importStar(__nccwpck_require__(857));
+const path = __importStar(__nccwpck_require__(928));
+const constants_1 = __nccwpck_require__(242);
+const iron_proxy_signing_key_1 = __nccwpck_require__(20);
+const shell_1 = __nccwpck_require__(997);
+function detectArch() {
+    if (process.arch === "x64")
+        return "amd64";
+    if (process.arch === "arm64")
+        return "arm64";
+    throw new Error(`Unsupported CPU architecture '${process.arch}': harden-runner-ng supports x64 and arm64 Linux runners.`);
+}
+/**
+ * Downloads the iron-proxy release tarball, verifies the release checksums are
+ * signed by the iron-proxy maintainer key when the release publishes
+ * checksums.txt.asc, verifies the tarball SHA-256, and installs the binary to
+ * /usr/local/bin/iron-proxy.
+ */
+function installIronProxy(options) {
+    const runner = options.runner ?? shell_1.run;
+    const version = options.version.replace(/^v/, "");
+    if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
+        throw new Error(`Invalid iron-proxy version '${options.version}'. Expected a SemVer release such as 0.64.0.`);
+    }
+    const arch = detectArch();
+    const asset = `iron-proxy_${version}_linux_${arch}.tar.gz`;
+    const baseUrl = options.downloadBaseUrl ??
+        `https://github.com/${constants_1.IRON_PROXY_REPO}/releases/download/v${version}`;
+    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "iron-proxy-"));
+    try {
+        const assetPath = path.join(workDir, asset);
+        const checksumsPath = path.join(workDir, "checksums.txt");
+        const signaturePath = path.join(workDir, "checksums.txt.asc");
+        runner("curl", ["-fsSL", "-o", checksumsPath, `${baseUrl}/checksums.txt`]);
+        runner("curl", ["-fsSL", "-o", assetPath, `${baseUrl}/${asset}`]);
+        // Releases up to v0.42.0 publish checksums.txt.asc; newer releases do not.
+        // Verify the signature whenever it exists and surface a warning otherwise.
+        const ascResult = runner("curl", ["-fsSL", "-o", signaturePath, `${baseUrl}/checksums.txt.asc`], { allowFailure: true });
+        const hasSignature = ascResult.code === 0 &&
+            fs.existsSync(signaturePath) &&
+            fs.statSync(signaturePath).size > 0;
+        let signatureVerified = false;
+        if (hasSignature) {
+            const gpghome = path.join(workDir, "gnupg");
+            fs.mkdirSync(gpghome, { mode: 0o700 });
+            const keyPath = path.join(workDir, "iron-proxy-signing-key.asc");
+            fs.writeFileSync(keyPath, iron_proxy_signing_key_1.IRON_PROXY_SIGNING_KEY_ARMORED, {
+                mode: 0o600,
+            });
+            runner("gpg", [
+                "--homedir",
+                gpghome,
+                "--batch",
+                "--quiet",
+                "--import",
+                keyPath,
+            ]);
+            const verify = runner("gpg", [
+                "--homedir",
+                gpghome,
+                "--batch",
+                "--status-fd",
+                "1",
+                "--verify",
+                signaturePath,
+                checksumsPath,
+            ], { allowFailure: true });
+            const validSig = /\[GNUPG:\] VALIDSIG ([0-9A-F]{40})/.exec(verify.stdout);
+            if (verify.code !== 0 ||
+                !/\[GNUPG:\] GOODSIG /.test(verify.stdout) ||
+                !validSig ||
+                validSig[1].toUpperCase() !== iron_proxy_signing_key_1.IRON_PROXY_SIGNING_KEY_FINGERPRINT) {
+                throw new Error(`GPG verification of iron-proxy v${version} checksums.txt failed. ` +
+                    `Expected fingerprint ${iron_proxy_signing_key_1.IRON_PROXY_SIGNING_KEY_FINGERPRINT}. ` +
+                    `gpg output: ${(verify.stdout + verify.stderr).trim().slice(0, 500)}`);
+            }
+            signatureVerified = true;
+        }
+        const checksums = fs.readFileSync(checksumsPath, "utf8").split(/\r?\n/);
+        let expectedSha;
+        for (const line of checksums) {
+            const match = /^([0-9a-fA-F]{64})\s+\*?(.+)$/.exec(line.trim());
+            if (match && match[2].trim() === asset) {
+                expectedSha = match[1].toLowerCase();
+                break;
+            }
+        }
+        if (!expectedSha) {
+            throw new Error(`No SHA-256 entry for ${asset} in the signed checksums.txt of iron-proxy v${version}.`);
+        }
+        const actualSha = runner("sha256sum", [assetPath])
+            .stdout.trim()
+            .split(/\s+/)[0]
+            .toLowerCase();
+        if (actualSha !== expectedSha) {
+            throw new Error(`SHA-256 mismatch for ${asset}: expected ${expectedSha}, got ${actualSha}.`);
+        }
+        const extractDir = path.join(workDir, "extract");
+        fs.mkdirSync(extractDir, { mode: 0o755 });
+        runner("tar", ["-xzf", assetPath, "-C", extractDir]);
+        const extractedBin = path.join(extractDir, "iron-proxy");
+        if (!fs.existsSync(extractedBin)) {
+            throw new Error(`iron-proxy binary not found at ${extractedBin} after extracting ${asset}.`);
+        }
+        (0, shell_1.runRoot)(runner, "install", ["-m", "0755", extractedBin, constants_1.IRON_PROXY_BIN]);
+        return { version, signatureVerified };
+    }
+    finally {
+        fs.rmSync(workDir, { recursive: true, force: true });
+    }
+}
+function writeProxyConfig(yamlText, runner = shell_1.run) {
+    (0, shell_1.runRoot)(runner, "mkdir", ["-p", constants_1.IRON_PROXY_DIR]);
+    writeRootFile(runner, constants_1.IRON_PROXY_CONFIG_FILE, yamlText, "0644");
+}
+function writeRootFile(runner, filePath, content, mode) {
+    (0, shell_1.runRoot)(runner, "tee", [filePath], { input: content });
+    (0, shell_1.runRoot)(runner, "chmod", [mode, filePath]);
+}
+function generateCa(runner = shell_1.run, caDir = constants_1.IRON_PROXY_CA_DIR, caCert = constants_1.IRON_PROXY_CA_CERT, caKey = constants_1.IRON_PROXY_CA_KEY) {
+    (0, shell_1.runRoot)(runner, "mkdir", ["-p", caDir]);
+    (0, shell_1.runRoot)(runner, "openssl", ["genrsa", "-out", caKey, "2048"]);
+    (0, shell_1.runRoot)(runner, "openssl", [
+        "req",
+        "-x509",
+        "-new",
+        "-nodes",
+        "-key",
+        caKey,
+        "-sha256",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=harden-runner-ng ephemeral CA",
+        "-addext",
+        "basicConstraints=critical,CA:TRUE",
+        "-addext",
+        "keyUsage=critical,keyCertSign",
+        "-out",
+        caCert,
+    ]);
+    (0, shell_1.runRoot)(runner, "chmod", ["600", caKey]);
+    (0, shell_1.runRoot)(runner, "chmod", ["644", caCert]);
+    (0, shell_1.runRoot)(runner, "chown", ["root:root", caKey, caCert]);
+}
+function installSystemCa(runner = shell_1.run, caCert = constants_1.IRON_PROXY_CA_CERT, systemCaFile = constants_1.SYSTEM_CA_FILE) {
+    (0, shell_1.runRoot)(runner, "install", ["-m", "0644", caCert, systemCaFile]);
+    (0, shell_1.runRoot)(runner, "update-ca-certificates", []);
+}
+/**
+ * Environment variables that make common runtimes trust the ephemeral CA.
+ * Returns the map so the caller can export it through @actions/core.
+ */
+function caEnvironment(caCert = constants_1.IRON_PROXY_CA_CERT) {
+    return {
+        NODE_EXTRA_CA_CERTS: caCert,
+        SSL_CERT_FILE: constants_1.SYSTEM_CA_BUNDLE,
+        REQUESTS_CA_BUNDLE: constants_1.SYSTEM_CA_BUNDLE,
+        CURL_CA_BUNDLE: constants_1.SYSTEM_CA_BUNDLE,
+        GIT_SSL_CAINFO: constants_1.SYSTEM_CA_BUNDLE,
+        UV_NATIVE_TLS: "true",
+    };
+}
+function buildSystemdUnit(bin = constants_1.IRON_PROXY_BIN, config = constants_1.IRON_PROXY_CONFIG_FILE, logFile = constants_1.IRON_PROXY_LOG_FILE) {
+    return [
+        "[Unit]",
+        "Description=iron-proxy egress firewall (harden-runner-ng)",
+        "After=network-online.target",
+        "Wants=network-online.target",
+        "",
+        "[Service]",
+        "Type=simple",
+        `ExecStart=${bin} -config ${config}`,
+        `StandardOutput=append:${logFile}`,
+        `StandardError=append:${logFile}`,
+        "Restart=no",
+        "",
+        "[Install]",
+        "WantedBy=multi-user.target",
+        "",
+    ].join("\n");
+}
+function systemdAvailable() {
+    return fs.existsSync("/run/systemd/system");
+}
+/**
+ * Starts iron-proxy as a systemd service when systemd is PID 1 (GitHub-hosted
+ * runners), otherwise as a detached root process (containerised self-hosted
+ * runners). Waits until the HTTPS listener accepts connections.
+ */
+async function startProxy(options = {}) {
+    const runner = options.runner ?? shell_1.run;
+    const logFile = options.logFile ?? constants_1.IRON_PROXY_LOG_FILE;
+    const waitMs = options.waitMs ?? 20000;
+    (0, shell_1.runRoot)(runner, "install", [
+        "-m",
+        "0644",
+        "-o",
+        "root",
+        "-g",
+        "root",
+        "/dev/null",
+        logFile,
+    ]);
+    let mode;
+    if (systemdAvailable()) {
+        writeRootFile(runner, constants_1.IRON_PROXY_UNIT_FILE, buildSystemdUnit(), "0644");
+        (0, shell_1.runRoot)(runner, "systemctl", ["daemon-reload"]);
+        (0, shell_1.runRoot)(runner, "systemctl", ["reset-failed", constants_1.IRON_PROXY_SERVICE], {
+            allowFailure: true,
+        });
+        (0, shell_1.runRoot)(runner, "systemctl", ["enable", "--now", constants_1.IRON_PROXY_SERVICE]);
+        mode = "systemd";
+    }
+    else {
+        (0, shell_1.runRoot)(runner, "bash", [
+            "-c",
+            `setsid ${constants_1.IRON_PROXY_BIN} -config ${constants_1.IRON_PROXY_CONFIG_FILE} >> ${logFile} 2>&1 < /dev/null &`,
+        ]);
+        mode = "background";
+    }
+    const listening = await waitForPort("127.0.0.1", 443, waitMs);
+    let activeOk = true;
+    if (mode === "systemd") {
+        const active = runner("systemctl", ["is-active", constants_1.IRON_PROXY_SERVICE], {
+            allowFailure: true,
+        });
+        activeOk = active.stdout.trim() === "active";
+    }
+    if (!listening || !activeOk) {
+        const tail = (0, shell_1.runRoot)(runner, "tail", ["-n", "40", logFile], {
+            allowFailure: true,
+        });
+        (0, shell_1.runRoot)(runner, "systemctl", ["stop", constants_1.IRON_PROXY_SERVICE], {
+            allowFailure: true,
+        });
+        throw new Error(`iron-proxy failed to start (${mode} mode, listening=${listening}, active=${activeOk}). ` +
+            `Last log lines:\n${tail.stdout.trim() || tail.stderr.trim()}`);
+    }
+    return mode;
+}
+function waitForPort(host, port, timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    const attempt = () => new Promise((resolve) => {
+        const socket = net.connect({ host, port });
+        const done = (ok) => {
+            socket.removeAllListeners();
+            socket.destroy();
+            resolve(ok);
+        };
+        socket.once("connect", () => done(true));
+        socket.once("error", () => done(false));
+        socket.setTimeout(1000, () => done(false));
+    });
+    const loop = async () => {
+        if (await attempt())
+            return true;
+        if (Date.now() >= deadline)
+            return false;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        return loop();
+    };
+    return loop();
 }
 
 

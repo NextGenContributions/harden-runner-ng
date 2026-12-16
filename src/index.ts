@@ -7,8 +7,10 @@
 
 import * as core from "@actions/core";
 import * as fs from "fs";
+import * as os from "os";
 import { ACTION_NAME, LOG_PREFIX } from "./constants";
 import { run } from "./shell";
+import { disableDocker, disableSudo } from "./privilege-lockdown";
 
 function log(message: string): void {
   core.info(`${LOG_PREFIX} ${message}`);
@@ -54,6 +56,25 @@ function main(): void {
   }
   if (logFile) {
     log(`Traffic log: ${logFile}`);
+  }
+
+  // Lock down Docker and sudo now, at this action's position in the job.
+  // Setup steps placed before this action (for example tailscale/github-action)
+  // have had their chance to use sudo; nothing after this step can undo the
+  // firewall. Docker must be locked down before sudo is revoked because
+  // disableDocker still needs the passwordless-sudo grant.
+  const username = core.getState("username") || os.userInfo().username;
+  if (core.getState("disableDocker") === "true") {
+    core.startGroup("Disable Docker access");
+    disableDocker(run, username);
+    log(`Stopped Docker/containerd and locked sockets (user '${username}')`);
+    core.endGroup();
+  }
+  if (core.getState("disableSudo") === "true") {
+    core.startGroup("Revoke sudo");
+    disableSudo(run, username);
+    log(`Revoked sudo for '${username}'`);
+    core.endGroup();
   }
 }
 

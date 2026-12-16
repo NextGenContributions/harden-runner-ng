@@ -8905,7 +8905,9 @@ async function runSetup() {
     // job step, so revoking sudo here would break setup actions that are
     // deliberately placed before this action (for example
     // tailscale/github-action). Save the requested lockdown for main instead.
-    core.saveState("username", os.userInfo().username);
+    const username = os.userInfo().username;
+    const policySummary = (0, policy_compiler_1.describeCompiledPolicy)(compiled);
+    core.saveState("username", username);
     core.saveState("disableDocker", disableDockerInput ? "true" : "false");
     core.saveState("disableSudo", disableSudoInput ? "true" : "false");
     core.saveState("mode", compiled.mode);
@@ -8914,9 +8916,21 @@ async function runSetup() {
     core.saveState("showFullPaths", showFullPaths ? "true" : "false");
     core.saveState("proxyStarted", "true");
     core.saveState("policyLocation", loaded.location);
-    core.saveState("policySummary", (0, policy_compiler_1.describeCompiledPolicy)(compiled));
+    core.saveState("policySummary", policySummary);
     log(`Pre-step complete: mode=${compiled.mode}, tlsMode=${compiled.tlsMode}, ` +
         `log=${constants_1.IRON_PROXY_LOG_FILE}`);
+    return {
+        mode: compiled.mode,
+        tlsMode: compiled.tlsMode,
+        logFile: constants_1.IRON_PROXY_LOG_FILE,
+        showFullPaths,
+        proxyStarted: true,
+        policyLocation: loaded.location,
+        policySummary,
+        username,
+        disableDocker: disableDockerInput,
+        disableSudo: disableSudoInput,
+    };
 }
 
 

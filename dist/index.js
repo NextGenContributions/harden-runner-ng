@@ -7921,17 +7921,20 @@ function log(message) {
 }
 async function main() {
     log(`${constants_1.ACTION_NAME} main-step`);
-    if (core.getState("deferred") === "true") {
-        await (0, setup_core_1.runSetup)();
-    }
+    // With defer-setup, the pre step only saved state; run the full setup now
+    // and remember its result directly (core.getState reads the env snapshot
+    // from process start and would not see values saved by runSetup now).
+    const deferred = core.getState("deferred") === "true";
+    const setupResult = deferred ? await (0, setup_core_1.runSetup)() : undefined;
     if (process.platform !== "linux") {
         throw new Error(`${constants_1.ACTION_NAME} only supports Linux runners; detected '${process.platform}'.`);
     }
-    const mode = core.getState("mode");
-    const tlsMode = core.getState("tlsMode");
-    const logFile = core.getState("logFile");
-    const policySummary = core.getState("policySummary");
-    if (core.getState("proxyStarted") !== "true") {
+    const mode = setupResult?.mode ?? core.getState("mode");
+    const tlsMode = setupResult?.tlsMode ?? core.getState("tlsMode");
+    const logFile = setupResult?.logFile ?? core.getState("logFile");
+    const policySummary = setupResult?.policySummary ?? core.getState("policySummary");
+    const proxyStarted = setupResult?.proxyStarted ?? core.getState("proxyStarted") === "true";
+    if (!proxyStarted) {
         throw new Error(`iron-proxy was not started by the pre step (state: proxyStarted=${core.getState("proxyStarted") || "unset"}).`);
     }
     // Health check: the systemd unit or the detached process must be running.
@@ -7957,14 +7960,16 @@ async function main() {
     // have had their chance to use sudo; nothing after this step can undo the
     // firewall. Docker must be locked down before sudo is revoked because
     // disableDocker still needs the passwordless-sudo grant.
-    const username = core.getState("username") || os.userInfo().username;
-    if (core.getState("disableDocker") === "true") {
+    const username = setupResult?.username ?? (core.getState("username") || os.userInfo().username);
+    const disableDockerRequested = setupResult?.disableDocker ?? core.getState("disableDocker") === "true";
+    const disableSudoRequested = setupResult?.disableSudo ?? core.getState("disableSudo") === "true";
+    if (disableDockerRequested) {
         core.startGroup("Disable Docker access");
         (0, privilege_lockdown_1.disableDocker)(shell_1.run, username);
         log(`Stopped Docker/containerd and locked sockets (user '${username}')`);
         core.endGroup();
     }
-    if (core.getState("disableSudo") === "true") {
+    if (disableSudoRequested) {
         core.startGroup("Revoke sudo");
         (0, privilege_lockdown_1.disableSudo)(shell_1.run, username);
         log(`Revoked sudo for '${username}'`);
@@ -9089,7 +9094,9 @@ async function runSetup() {
     // job step, so revoking sudo here would break setup actions that are
     // deliberately placed before this action (for example
     // tailscale/github-action). Save the requested lockdown for main instead.
-    core.saveState("username", os.userInfo().username);
+    const username = os.userInfo().username;
+    const policySummary = (0, policy_compiler_1.describeCompiledPolicy)(compiled);
+    core.saveState("username", username);
     core.saveState("disableDocker", disableDockerInput ? "true" : "false");
     core.saveState("disableSudo", disableSudoInput ? "true" : "false");
     core.saveState("mode", compiled.mode);
@@ -9098,9 +9105,21 @@ async function runSetup() {
     core.saveState("showFullPaths", showFullPaths ? "true" : "false");
     core.saveState("proxyStarted", "true");
     core.saveState("policyLocation", loaded.location);
-    core.saveState("policySummary", (0, policy_compiler_1.describeCompiledPolicy)(compiled));
+    core.saveState("policySummary", policySummary);
     log(`Pre-step complete: mode=${compiled.mode}, tlsMode=${compiled.tlsMode}, ` +
         `log=${constants_1.IRON_PROXY_LOG_FILE}`);
+    return {
+        mode: compiled.mode,
+        tlsMode: compiled.tlsMode,
+        logFile: constants_1.IRON_PROXY_LOG_FILE,
+        showFullPaths,
+        proxyStarted: true,
+        policyLocation: loaded.location,
+        policySummary,
+        username,
+        disableDocker: disableDockerInput,
+        disableSudo: disableSudoInput,
+    };
 }
 
 

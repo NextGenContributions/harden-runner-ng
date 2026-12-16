@@ -81,7 +81,8 @@ Compatible with
 
 Always-allowed runner infrastructure hosts (even with `no-default-urls: true`):
 `api.github.com`, `*.actions.githubusercontent.com`,
-`*.githubusercontent.com`, `*.blob.core.windows.net`, `*.pkg.github.com`.
+`*.githubusercontent.com`, `*.blob.core.windows.net`, `*.pkg.github.com`,
+`*.githubapp.com`.
 The Actions runner agent needs these to report step status and logs to GitHub;
 blocking them leaves the job stuck. `github.com` and `codeload.github.com` are
 intentionally **not** always allowed so URL-path rules on github.com stay
@@ -90,7 +91,7 @@ enforceable.
 Default allow list (applied when `no-default-urls` is not `true`):
 `github.com`, `*.github.com`, `api.github.com`, `codeload.github.com`,
 `*.githubusercontent.com`, `*.blob.core.windows.net`,
-`*.actions.githubusercontent.com`, `*.pkg.github.com`.
+`*.actions.githubusercontent.com`, `*.pkg.github.com`, `*.githubapp.com`.
 
 These extend GitHub's documented native defaults with the hosts the in-VM
 runner needs. See [docs/design-deviations.md](docs/design-deviations.md).

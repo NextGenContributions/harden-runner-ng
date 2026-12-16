@@ -176,6 +176,7 @@ describe("compilePolicy", () => {
       "*.githubusercontent.com",
       "*.blob.core.windows.net",
       "*.pkg.github.com",
+      "*.githubapp.com",
       "github.com",
       "*.github.com",
       "codeload.github.com",
@@ -197,6 +198,7 @@ describe("compilePolicy", () => {
       "*.githubusercontent.com",
       "*.blob.core.windows.net",
       "*.pkg.github.com",
+      "*.githubapp.com",
       "registry.npmjs.org",
     ]);
     expect(compiled.domains).not.toContain("github.com");
@@ -262,6 +264,7 @@ describe("compilePolicy", () => {
       "*.githubusercontent.com",
       "*.blob.core.windows.net",
       "*.pkg.github.com",
+      "*.githubapp.com",
       "github.com",
     ]);
   });
@@ -331,7 +334,7 @@ describe("compilePolicy", () => {
       options
     );
     expect(describeCompiledPolicy(compiled)).toBe(
-      "mode=audit tls-mode=mitm warn=true domains=5 rules=0 cidrs=0"
+      "mode=audit tls-mode=mitm warn=true domains=6 rules=0 cidrs=0"
     );
   });
 });

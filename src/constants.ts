@@ -46,6 +46,7 @@ export const DEFAULT_ALLOWED_HOSTS = [
   "*.blob.core.windows.net",
   "*.actions.githubusercontent.com",
   "*.pkg.github.com",
+  "*.githubapp.com",
 ];
 
 /**
@@ -62,6 +63,9 @@ export const REQUIRED_RUNNER_HOSTS = [
   "*.githubusercontent.com",
   "*.blob.core.windows.net",
   "*.pkg.github.com",
+  // GitHub-hosted runner watchdog (hosted-compute-watchdog-prod-*.githubapp.com),
+  // observed as WOULDBLOCK on the amd64 pr-verify leg of hermes-docker #14.
+  "*.githubapp.com",
 ];
 
 /** HTTP methods treated as allowed for a URL entry without a method prefix. */

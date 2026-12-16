@@ -1,50 +1,65 @@
-import * as common from "./common";
+/**
+ * Main step: verify iron-proxy is healthy and report the active policy.
+ *
+ * Modification notice (Apache-2.0): rewritten in the harden-runner-ng fork;
+ * the upstream monitor/telemetry logic was removed.
+ */
+
 import * as core from "@actions/core";
-import isDocker from "is-docker";
-import { STEPSECURITY_WEB_URL } from "./configs";
-import { isGithubHosted } from "./tls-inspect";
-import { context } from "@actions/github";
-import { isPlatformSupported } from "./utils";
+import * as fs from "fs";
+import { ACTION_NAME, LOG_PREFIX } from "./constants";
+import { run } from "./shell";
 
-(async () => {
-  console.log("[harden-runner] main-step");
+function log(message: string): void {
+  core.info(`${LOG_PREFIX} ${message}`);
+}
 
-  const customProperties = context?.payload?.repository?.custom_properties || {};
-  if (customProperties["skip-harden-runner"] === "true") {
-    console.log("Skipping harden-runner: custom property 'skip-harden-runner' is set to 'true'");
-    return;
-  }
+function main(): void {
+  log(`${ACTION_NAME} main-step`);
 
-  if (!isPlatformSupported(process.platform)) {
-    console.log(common.UNSUPPORTED_RUNNER_MESSAGE);
-    return;
-  }
-  if (isGithubHosted() && isDocker()) {
-    console.log(common.CONTAINER_MESSAGE);
-    return;
-  }
-
-  if (
-    String(process.env.STATE_monitorStatusCode) ===
-    common.STATUS_HARDEN_RUNNER_UNAVAILABLE
-  ) {
-    console.log(common.HARDEN_RUNNER_UNAVAILABLE_MESSAGE);
-    return;
-  }
-
-  if (process.env.STATE_isTLS === "false" && process.arch === "arm64") {
-    return;
-  }
-
-  if (
-    core.getBooleanInput("disable-telemetry") &&
-    core.getInput("egress-policy") === "block"
-  ) {
-    console.log(
-      "Telemetry will not be sent to StepSecurity API as disable-telemetry is set to true"
+  if (process.platform !== "linux") {
+    throw new Error(
+      `${ACTION_NAME} only supports Linux runners; detected '${process.platform}'.`
     );
-  } else {
-    var web_url = STEPSECURITY_WEB_URL;
-    common.printInfo(web_url);
   }
-})();
+
+  const mode = core.getState("mode");
+  const tlsMode = core.getState("tlsMode");
+  const logFile = core.getState("logFile");
+  const policySummary = core.getState("policySummary");
+
+  if (core.getState("proxyStarted") !== "true") {
+    throw new Error(
+      `iron-proxy was not started by the pre step (state: proxyStarted=${core.getState("proxyStarted") || "unset"}).`
+    );
+  }
+
+  // Health check: the systemd unit or the detached process must be running.
+  const systemctl = run("systemctl", ["is-active", "iron-proxy"], {
+    allowFailure: true,
+  });
+  const pgrep = run("pgrep", ["-x", "iron-proxy"], { allowFailure: true });
+  if (systemctl.stdout.trim() !== "active" && pgrep.code !== 0) {
+    throw new Error(
+      "iron-proxy is not running (systemctl is-active != active and pgrep found no process)."
+    );
+  }
+  if (logFile && !fs.existsSync(logFile)) {
+    throw new Error(`iron-proxy log file '${logFile}' is missing.`);
+  }
+
+  log(`iron-proxy is running; policy mode=${mode || "unknown"} tlsMode=${tlsMode || "unknown"}`);
+  if (policySummary) {
+    log(`Active policy: ${policySummary}`);
+  }
+  if (logFile) {
+    log(`Traffic log: ${logFile}`);
+  }
+}
+
+try {
+  main();
+} catch (err) {
+  const message = err instanceof Error ? err.message : String(err);
+  core.setFailed(`${LOG_PREFIX} ${message}`);
+}

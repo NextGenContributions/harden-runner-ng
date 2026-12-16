@@ -1,0 +1,41 @@
+name: "Harden-Runner NG"
+description: "Standalone Layer-7 TLS-inspecting egress firewall for GitHub Actions, powered by iron-proxy"
+inputs:
+  policy-file:
+    description: "Path to the egress firewall policy file, relative to the repository root"
+    required: false
+    default: ".github/egress-firewall.yaml"
+  token:
+    description: "GitHub token used to read the policy file before checkout (requires contents: read)"
+    required: false
+    default: ${{ github.token }}
+  iron-proxy-version:
+    description: "iron-proxy release version to install (without leading 'v')"
+    required: false
+    default: "0.64.0"
+  disable-sudo:
+    description: "Revoke passwordless sudo for the runner user so later steps cannot bypass the firewall"
+    required: false
+    default: "true"
+  disable-docker:
+    description: "Stop Docker/containerd and lock their sockets so later steps cannot bypass the firewall"
+    required: false
+    default: "true"
+  show-full-paths:
+    description: "Show full request paths in the job summary (set to false to truncate paths)"
+    required: false
+    default: "true"
+  upstream-resolver:
+    description: "Upstream DNS resolver used by iron-proxy for its own lookups"
+    required: false
+    default: "8.8.8.8:53"
+
+branding:
+  icon: "shield"
+  color: "purple"
+
+runs:
+  using: "node24"
+  pre: "dist/pre/index.js"
+  main: "dist/index.js"
+  post: "dist/post/index.js"

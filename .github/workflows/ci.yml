@@ -1,0 +1,37 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Build bundles
+        run: npm run build
+      - name: Verify committed dist/ matches source
+        run: git diff --exit-code -- dist
+      - name: Verify no StepSecurity runtime references remain
+        run: |
+          if grep -rInE 'stepsecurity\.io|STEPSECURITY_|app\.stepsecurity' src action.yml; then
+            echo "::error::StepSecurity references must not exist in src/ or action.yml"
+            exit 1
+          fi
+      - name: Production dependency audit
+        run: npm audit --omit=dev --audit-level=high

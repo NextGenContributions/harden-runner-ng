@@ -1,0 +1,4 @@
+mode: audit
+no-default-urls: true
+allow:
+  - "https://github.com/octocat/*"

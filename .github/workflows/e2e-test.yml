@@ -1,0 +1,128 @@
+name: e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "action.yml"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/fixtures/**"
+      - ".github/workflows/e2e-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  enforce-l7-path:
+    name: Enforce mode blocks by URL path
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: NextGenContributions/harden-runner-ng@main
+        with:
+          policy-file: .github/fixtures/enforce-path.yaml
+      - name: Allowed owner path succeeds
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: git ls-remote https://github.com/octocat/Hello-World.git HEAD
+      - name: Other owner path is blocked by the L7 rule
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          if git ls-remote https://github.com/github/gitignore.git HEAD >/dev/null 2>&1; then
+            echo "::error::github/gitignore should have been blocked"
+            exit 1
+          fi
+      - name: Host outside allow list is blocked
+        run: |
+          if curl -fsS --max-time 10 https://gist.github.com >/dev/null 2>&1; then
+            echo "::error::gist.github.com should have been blocked"
+            exit 1
+          fi
+
+  audit-mode:
+    name: Audit mode allows but logs WOULDBLOCK
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: NextGenContributions/harden-runner-ng@main
+        with:
+          policy-file: .github/fixtures/audit-path.yaml
+      - name: Non-matching host still succeeds in audit mode
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: git ls-remote https://github.com/github/gitignore.git HEAD
+      - name: WOULDBLOCK annotation is recorded in the proxy log
+        run: |
+          grep -q '"annotations":{"action":"warn"}' /var/log/iron-proxy.log
+
+  tamper-resistance:
+    name: Sudo, Docker and iptables are locked down
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: NextGenContributions/harden-runner-ng@main
+        with:
+          policy-file: .github/fixtures/enforce-empty.yaml
+      - name: sudo is revoked
+        run: |
+          if sudo -n id >/dev/null 2>&1; then
+            echo "::error::sudo still works"
+            exit 1
+          fi
+      - name: Docker is inaccessible
+        run: |
+          if docker ps >/dev/null 2>&1; then
+            echo "::error::docker still works"
+            exit 1
+          fi
+      - name: iptables is not readable by the runner user
+        run: |
+          if iptables -L >/dev/null 2>&1; then
+            echo "::error::iptables still readable"
+            exit 1
+          fi
+
+  bypass-channels:
+    name: Direct IP and SSH bypass channels are blocked
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: NextGenContributions/harden-runner-ng@main
+        with:
+          policy-file: .github/fixtures/enforce-empty.yaml
+      - name: Direct IP HTTPS is blocked
+        run: |
+          if curl -fsS --max-time 5 https://1.1.1.1 >/dev/null 2>&1; then
+            echo "::error::direct IP egress was not blocked"
+            exit 1
+          fi
+      - name: SSH to github.com is blocked
+        run: |
+          if timeout 3 bash -c 'exec 3<>/dev/tcp/github.com/22' 2>/dev/null; then
+            echo "::error::SSH to github.com was not blocked"
+            exit 1
+          fi
+      - name: SSH by direct IP is blocked
+        run: |
+          if timeout 3 bash -c 'exec 3<>/dev/tcp/140.82.121.4/22' 2>/dev/null; then
+            echo "::error::SSH by direct IP was not blocked"
+            exit 1
+          fi
+
+  standalone:
+    name: Policy loaded via GitHub API before checkout
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: NextGenContributions/harden-runner-ng@main
+      - name: Allowed host works
+        run: curl -fsS --max-time 10 https://api.github.com >/dev/null

@@ -1,0 +1,24 @@
+# Example workflow using harden-runner-ng.
+#
+# The action must be the FIRST step so the firewall is active before any
+# untrusted code (including actions/checkout) runs. It reads
+# .github/egress-firewall.yaml via the GitHub Contents API before checkout,
+# which requires `contents: read`.
+
+name: build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: NextGenContributions/harden-runner-ng@v1
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm test

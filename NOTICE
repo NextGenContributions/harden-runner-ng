@@ -1,0 +1,14 @@
+harden-runner-ng
+Copyright 2026 NextGenContributions
+
+This product is a fork of step-security/harden-runner
+(https://github.com/step-security/harden-runner), Copyright StepSecurity,
+licensed under the Apache License, Version 2.0. The upstream source was
+imported at v2.7.0 (commit be3c8b5).
+
+Modified by NextGenContributions to remove all StepSecurity SaaS, telemetry and
+agent-download code and to replace the closed-source agent with iron-proxy
+(https://github.com/paradigmxyz/iron-proxy, published as ironsh/iron-proxy,
+Apache-2.0). The three-phase Action lifecycle (pre/main/post) is retained.
+
+See THIRD_PARTY_LICENSES.md for third-party components.

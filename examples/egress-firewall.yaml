@@ -1,0 +1,18 @@
+# Example policy: audit everything first, then tighten to enforce.
+mode: audit
+allow:
+  - api.github.com
+  - registry.npmjs.org
+  - pypi.org
+  - files.pythonhosted.org
+  - "https://github.com/my-org/*"
+  - "GET https://codeload.github.com/actions/*"
+  - "100.64.0.0/10"
+
+# Optional harden-runner-ng extensions. Delete this block when migrating to
+# GitHub's native egress firewall.
+x-proxy:
+  tls-mode: mitm
+  passthrough-hosts:
+    - "100.64.0.0/10"
+    - controlplane.tailscale.com

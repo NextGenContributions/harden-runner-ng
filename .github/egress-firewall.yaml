@@ -1,0 +1,5 @@
+mode: audit
+allow:
+  - api.github.com
+  - registry.npmjs.org
+  - "https://github.com/NextGenContributions/*"

@@ -1,0 +1,4 @@
+mode: enforce
+no-default-urls: true
+allow:
+  - "https://github.com/octocat/*"

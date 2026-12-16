@@ -3440,7 +3440,7 @@ exports.debug = debug; // for test
  * harden-runner-ng fork of step-security/harden-runner.
  */
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.ALL_HTTP_METHODS = exports.DEFAULT_ALLOWED_HOSTS = exports.DEFAULT_UPSTREAM_RESOLVER = exports.DEFAULT_POLICY_FILE = exports.RESOLV_CONF = exports.SYSTEM_CA_BUNDLE = exports.SYSTEM_CA_FILE = exports.IRON_PROXY_LOG_FILE = exports.IRON_PROXY_UNIT_FILE = exports.IRON_PROXY_SERVICE = exports.IRON_PROXY_CA_KEY = exports.IRON_PROXY_CA_CERT = exports.IRON_PROXY_CA_DIR = exports.IRON_PROXY_CONFIG_FILE = exports.IRON_PROXY_DIR = exports.IRON_PROXY_BIN = exports.DEFAULT_IRON_PROXY_VERSION = exports.IRON_PROXY_REPO = exports.LOG_PREFIX = exports.ACTION_NAME = void 0;
+exports.ALL_HTTP_METHODS = exports.REQUIRED_RUNNER_HOSTS = exports.DEFAULT_ALLOWED_HOSTS = exports.DEFAULT_UPSTREAM_RESOLVER = exports.DEFAULT_POLICY_FILE = exports.RESOLV_CONF = exports.SYSTEM_CA_BUNDLE = exports.SYSTEM_CA_FILE = exports.IRON_PROXY_LOG_FILE = exports.IRON_PROXY_UNIT_FILE = exports.IRON_PROXY_SERVICE = exports.IRON_PROXY_CA_KEY = exports.IRON_PROXY_CA_CERT = exports.IRON_PROXY_CA_DIR = exports.IRON_PROXY_CONFIG_FILE = exports.IRON_PROXY_DIR = exports.IRON_PROXY_BIN = exports.DEFAULT_IRON_PROXY_VERSION = exports.IRON_PROXY_REPO = exports.LOG_PREFIX = exports.ACTION_NAME = void 0;
 exports.ACTION_NAME = "harden-runner-ng";
 exports.LOG_PREFIX = "[harden-runner-ng]";
 exports.IRON_PROXY_REPO = "ironsh/iron-proxy";
@@ -3477,6 +3477,21 @@ exports.DEFAULT_ALLOWED_HOSTS = [
     "*.githubusercontent.com",
     "*.blob.core.windows.net",
     "*.actions.githubusercontent.com",
+    "*.pkg.github.com",
+];
+/**
+ * Hosts the Actions runner agent itself needs to report step status, logs and
+ * results to GitHub. These are always allowed (even with
+ * `no-default-urls: true`): blocking them leaves the runner unable to finish
+ * the job. `github.com` and `codeload.github.com` are deliberately NOT in this
+ * list so URL-path rules on github.com (e.g. allow one org only) stay
+ * enforceable; add them to `allow` when the job needs them.
+ */
+exports.REQUIRED_RUNNER_HOSTS = [
+    "api.github.com",
+    "*.actions.githubusercontent.com",
+    "*.githubusercontent.com",
+    "*.blob.core.windows.net",
     "*.pkg.github.com",
 ];
 /** HTTP methods treated as allowed for a URL entry without a method prefix. */

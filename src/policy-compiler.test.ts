@@ -171,25 +171,35 @@ describe("compilePolicy", () => {
     expect(compiled.mode).toBe("enforce");
     expect(compiled.warn).toBe(false);
     expect(compiled.domains).toEqual([
-      "github.com",
-      "*.github.com",
       "api.github.com",
-      "codeload.github.com",
+      "*.actions.githubusercontent.com",
       "*.githubusercontent.com",
       "*.blob.core.windows.net",
-      "*.actions.githubusercontent.com",
       "*.pkg.github.com",
+      "github.com",
+      "*.github.com",
+      "codeload.github.com",
       "registry.npmjs.org",
     ]);
     expect(compiled.config.transforms[0].config.warn).toBe(false);
   });
 
-  it("no-default-urls omits the default GitHub hosts", () => {
+  it("no-default-urls omits the default hosts but keeps runner infrastructure", () => {
     const compiled = compilePolicy(
-      parsePolicy("mode: enforce\nno-default-urls: true\nallow:\n  - api.github.com\n"),
+      parsePolicy(
+        "mode: enforce\nno-default-urls: true\nallow:\n  - registry.npmjs.org\n"
+      ),
       options
     );
-    expect(compiled.domains).toEqual(["api.github.com"]);
+    expect(compiled.domains).toEqual([
+      "api.github.com",
+      "*.actions.githubusercontent.com",
+      "*.githubusercontent.com",
+      "*.blob.core.windows.net",
+      "*.pkg.github.com",
+      "registry.npmjs.org",
+    ]);
+    expect(compiled.domains).not.toContain("github.com");
   });
 
   it("audit mode sets warn: true", () => {
@@ -246,7 +256,14 @@ describe("compilePolicy", () => {
       ),
       options
     );
-    expect(compiled.domains).toEqual(["github.com"]);
+    expect(compiled.domains).toEqual([
+      "api.github.com",
+      "*.actions.githubusercontent.com",
+      "*.githubusercontent.com",
+      "*.blob.core.windows.net",
+      "*.pkg.github.com",
+      "github.com",
+    ]);
   });
 
   it("writes a valid mitm tls block with CA paths", () => {
@@ -314,7 +331,7 @@ describe("compilePolicy", () => {
       options
     );
     expect(describeCompiledPolicy(compiled)).toBe(
-      "mode=audit tls-mode=mitm warn=true domains=1 rules=0 cidrs=0"
+      "mode=audit tls-mode=mitm warn=true domains=5 rules=0 cidrs=0"
     );
   });
 });

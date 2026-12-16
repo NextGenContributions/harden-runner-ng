@@ -17,6 +17,7 @@ import * as yaml from "js-yaml";
 import {
   ALL_HTTP_METHODS,
   DEFAULT_ALLOWED_HOSTS,
+  REQUIRED_RUNNER_HOSTS,
 } from "./constants";
 import {
   CompileOptions,
@@ -256,6 +257,7 @@ export function compilePolicy(
       "mode 'log' records all outbound traffic and blocks nothing; the allow list is not enforced."
     );
   } else {
+    domains.push(...REQUIRED_RUNNER_HOSTS);
     if (!policy["no-default-urls"]) {
       domains.push(...DEFAULT_ALLOWED_HOSTS);
     }

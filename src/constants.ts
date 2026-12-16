@@ -48,6 +48,22 @@ export const DEFAULT_ALLOWED_HOSTS = [
   "*.pkg.github.com",
 ];
 
+/**
+ * Hosts the Actions runner agent itself needs to report step status, logs and
+ * results to GitHub. These are always allowed (even with
+ * `no-default-urls: true`): blocking them leaves the runner unable to finish
+ * the job. `github.com` and `codeload.github.com` are deliberately NOT in this
+ * list so URL-path rules on github.com (e.g. allow one org only) stay
+ * enforceable; add them to `allow` when the job needs them.
+ */
+export const REQUIRED_RUNNER_HOSTS = [
+  "api.github.com",
+  "*.actions.githubusercontent.com",
+  "*.githubusercontent.com",
+  "*.blob.core.windows.net",
+  "*.pkg.github.com",
+];
+
 /** HTTP methods treated as allowed for a URL entry without a method prefix. */
 export const ALL_HTTP_METHODS = [
   "GET",

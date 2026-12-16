@@ -79,14 +79,21 @@ Compatible with
 | `tls-mode` | `mitm` | `mitm` inspects method/path with an ephemeral CA; `sni-only` inspects only the hostname (path/method rules downgrade to host rules). |
 | `passthrough-hosts` | `[]` | Hostnames added to iron-proxy's `dns.passthrough` and CIDRs exempted from the default-deny firewall (e.g. Tailscale `100.64.0.0/10` or a private address range). |
 
-Default allow list (when `no-default-urls` is not `true`):
+Always-allowed runner infrastructure hosts (even with `no-default-urls: true`):
+`api.github.com`, `*.actions.githubusercontent.com`,
+`*.githubusercontent.com`, `*.blob.core.windows.net`, `*.pkg.github.com`.
+The Actions runner agent needs these to report step status and logs to GitHub;
+blocking them leaves the job stuck. `github.com` and `codeload.github.com` are
+intentionally **not** always allowed so URL-path rules on github.com stay
+enforceable.
+
+Default allow list (applied when `no-default-urls` is not `true`):
 `github.com`, `*.github.com`, `api.github.com`, `codeload.github.com`,
 `*.githubusercontent.com`, `*.blob.core.windows.net`,
 `*.actions.githubusercontent.com`, `*.pkg.github.com`.
 
-The first four are GitHub's documented native defaults; the rest are the
-runner-control-plane hosts a runner needs to keep reporting to GitHub. See
-[docs/design-deviations.md](docs/design-deviations.md).
+These extend GitHub's documented native defaults with the hosts the in-VM
+runner needs. See [docs/design-deviations.md](docs/design-deviations.md).
 
 ## Inputs
 

@@ -104,10 +104,11 @@ jobs:
             echo "::error::direct IP egress was not blocked"
             exit 1
           fi
-      - name: SSH to github.com is blocked
+      - name: DNS for external hosts resolves to the proxy
         run: |
-          if timeout 3 bash -c 'exec 3<>/dev/tcp/github.com/22' 2>/dev/null; then
-            echo "::error::SSH to github.com was not blocked"
+          resolved=$(getent hosts github.com | awk '{print $1}' | head -1)
+          if [ "$resolved" != "127.0.0.1" ]; then
+            echo "::error::github.com resolved to '$resolved' instead of the local proxy"
             exit 1
           fi
       - name: SSH by direct IP is blocked
